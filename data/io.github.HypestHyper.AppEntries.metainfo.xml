@@ -61,6 +61,14 @@
     <binary>io.github.HypestHyper.AppEntries</binary>
   </provides>
   <releases>
+    <release version="1.3.3" date="2026-11-28">
+      <description>
+        <ul>
+          <li>Apps you haven't touched no longer show unsaved changes, and Discard clears them again</li>
+          <li>Saving an app or a launcher keeps detailed menu folders whose main folder isn't picked</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.2" date="2026-11-27">
       <description>
         <ul>

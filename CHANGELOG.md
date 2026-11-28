@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.3 — 2026-11-28
+
+- **No more "Unsaved changes" on apps you haven't touched.** Some apps (Wireshark, Volume Control, Nautilus,
+  Dolphin, Lutris, Prism Launcher and others) list a detailed menu folder without its main one, like `Monitor`
+  without `System`. The edit form left those out, so the app looked changed as soon as you opened it, and
+  Discard couldn't clear the dot. They're now kept as they are, and saving an app or a launcher no longer
+  drops them.
+
 ## 1.3.2 — 2026-11-27
 
 - **No more Flatpak update dots with nothing to update.** The check now asks each Flatpak installation (yours
