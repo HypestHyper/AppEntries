@@ -1,8 +1,9 @@
 """The Issues page: problems found in the app list, each with an explanation
 and a button to fix it. Nothing is changed until a button is pressed."""
+import os
 from gettext import gettext as _
 
-from gi.repository import Gtk, Pango
+from gi.repository import GLib, Gtk, Pango
 
 from .app_card import SOURCES, gicon_for
 from .widgets import Toggle, button, card, clear, hbox, icon, label, section, vbox
@@ -49,9 +50,12 @@ class IssuesPage(Gtk.ScrolledWindow):
     """`fix(kind, targets)` is called when a button is pressed; `toggle(app,
     hidden)` when a duplicate's switch is flipped."""
 
-    def __init__(self, fix, toggle, copy, settings):
+    def __init__(self, fix, toggle, copy, settings, app_ids=None):
         super().__init__(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
         self._settings = settings
+        self._app_ids = app_ids or list
+        self._data = None           # data folders of apps that are gone, once looked for
+        self._data_gen = 0
         self._fix = fix
         self._toggle = toggle
         self._copy = copy
@@ -82,6 +86,7 @@ class IssuesPage(Gtk.ScrolledWindow):
                                ("body", "dim"), wrap=True, xalign=0.5, chars=50))
             empty.set_margin_top(80)
             self.page.append(empty)
+            self._data_section()
             self._options()
             return
 
@@ -194,7 +199,67 @@ class IssuesPage(Gtk.ScrolledWindow):
                   "copies you don't use."),
                 None, "duplicates", report.duplicates, rows)
 
+        self._data_section()
         self._options()
+
+    # -- data folders of apps that are gone ------------------------------------
+
+    def refresh_data(self):
+        """Look again (after some were moved to the Trash, or apps changed)."""
+        self._data = None
+
+    def _data_section(self):
+        self._data_box = vbox(0)
+        self.page.append(self._data_box)
+        if self._data is not None:
+            self._fill_data(self._data)
+            return
+        from .. import leftover_data
+        from .dialogs import run_bg
+        self._data_gen += 1
+        gen, ids = self._data_gen, list(self._app_ids())
+
+        def done(r):
+            if gen != self._data_gen or isinstance(r, Exception):
+                return
+            self._data = r
+            self._fill_data(r)
+        run_bg(lambda: leftover_data.find(ids), done)
+
+    def _fill_data(self, items):
+        box = self._data_box
+        clear(box)
+        if not items:
+            return
+        home = os.path.expanduser("~")
+        why = {"flatpak": _("Flatpak app that's no longer installed"),
+               "snap": _("Snap that's no longer installed"),
+               "app-id": _("No app with this ID is installed")}
+        total = sum(x.size for x in items)
+        head = section(_("Data left by apps that are gone"),
+                       _("Settings, saved files and caches of apps that are no longer installed. Flatpak and Snap "
+                         "keep them after an app is removed, in case you install it again. Only folders that "
+                         "certainly belong to a removed app are listed. Moving one to the Trash can be undone."))
+        head.set_hexpand(True)
+        top = hbox(12, head)
+        if len(items) > 1:
+            b = button(_("Move all to the Trash ({size})").format(size=GLib.format_size(total)), style="tonal",
+                       small=True, cb=lambda *_: self._fix("data", list(items)))
+            b.set_valign(Gtk.Align.END)
+            b.set_margin_bottom(6)
+            top.append(b)
+        box.append(top)
+        c = card()
+        for x in items:
+            path = x.path.replace(home, "~", 1) if x.path.startswith(home + os.sep) else x.path
+            size = GLib.format_size(x.size) if x.size else _("empty")
+            c.append(_row(_glyph_tile("cleaning_services"), x.name,
+                          f"{path} · {size}",
+                          button(_("Move to the Trash"), style="tonal", small=True,
+                                 tooltip=_("Moves {path} to the Trash. Undo puts it back.").format(path=path),
+                                 cb=lambda _b, x=x: self._fix("data", [x])),
+                          extra=[(why.get(x.why, ""), ("small", "faint"))]))
+        box.append(c)
 
     def _options(self):
         """What App Entries does by itself when an app you edited is

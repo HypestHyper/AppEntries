@@ -391,7 +391,8 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         apps = lambda: [i.app for i in self.apps.items()]  # noqa: E731
         if name == "issues":
-            self.issues = page = IssuesPage(self._fix, self._toggle_app, self._copy_text, self.settings)
+            self.issues = page = IssuesPage(self._fix, self._toggle_app, self._copy_text, self.settings,
+                                            app_ids=lambda: [i.app.id for i in self.apps.items()])
             if self.report is not None:
                 page.update(self.report)
         elif name == "autostart":
@@ -1768,11 +1769,41 @@ class MainWindow(Gtk.ApplicationWindow):
                               lambda n: n_("Removed your edits for {n} uninstalled app",
                                            "Removed your edits for {n} uninstalled apps", n).format(n=n),
                               _("Couldn't remove the edits"))
+        elif kind == "data":
+            self._trash_data(targets)
         elif kind == "bring-back":
             self._run_changes(lambda: [overrides.plan_bring_back(l.id, l.name, l.path) for l in targets],
                               lambda n: n_("Your edits apply again to {n} app",
                                            "Your edits apply again to {n} apps", n).format(n=n),
                               _("Couldn't bring the edits back"))
+
+    def _trash_data(self, items):
+        """Data folders of apps that are gone, to the Trash, with Undo."""
+        def work():
+            moved, failed = [], []
+            for x in items:
+                try:
+                    moved.append(trash.move(x.path))
+                except trash.TrashError as e:
+                    failed.append(str(e))
+            return moved, failed
+
+        def done(r):
+            if self.issues is not None:
+                self.issues.refresh_data()
+                if self.report is not None:
+                    self.issues.update(self.report, force=True)
+            if isinstance(r, Exception):
+                error_dialog(self, _("Couldn't move the folders to the Trash"), str(r))
+                return
+            moved, failed = r
+            if moved:
+                n = len(moved)
+                self._record(ngettext("Moved {n} folder to the Trash", "Moved {n} folders to the Trash", n)
+                             .format(n=n), [], moved)
+            if failed:
+                error_dialog(self, _("Couldn't move some folders to the Trash"), "\n".join(failed))
+        run_bg(work, done)
 
     def _save_edit(self, app, fields, picked=None, after=None):
         def plan():
