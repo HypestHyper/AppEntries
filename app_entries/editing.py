@@ -103,6 +103,51 @@ DESKTOPS = [
     ("Unity", "Unity"),
 ]
 
+# Common launch fixes, as the environment variables they set. Each toolkit
+# reads its own: GTK, Qt, Electron (28 and newer), Firefox and SDL.
+DISPLAY_ENV = {
+    "wayland": ["GDK_BACKEND=wayland", "QT_QPA_PLATFORM=wayland", "ELECTRON_OZONE_PLATFORM_HINT=wayland",
+                "MOZ_ENABLE_WAYLAND=1"],
+    "x11": ["GDK_BACKEND=x11", "QT_QPA_PLATFORM=xcb", "ELECTRON_OZONE_PLATFORM_HINT=x11", "MOZ_ENABLE_WAYLAND=0",
+            "SDL_VIDEODRIVER=x11"],
+}
+DARK_ENV = ["GTK_THEME=Adwaita:dark", "ADW_DEBUG_COLOR_SCHEME=prefer-dark"]
+_DISPLAY_NAMES = {e.split("=", 1)[0] for v in DISPLAY_ENV.values() for e in v}
+_DARK_NAMES = {e.split("=", 1)[0] for e in DARK_ENV}
+
+
+def _env_name(line: str) -> str:
+    return line.split("=", 1)[0].strip()
+
+
+def display_mode(env: list[str]) -> str:
+    """Which display the variables ask for: "wayland", "x11", "" (the
+    desktop's choice: none of them set) or "custom" (some, set by hand)."""
+    mine = {e.strip() for e in env if _env_name(e) in _DISPLAY_NAMES}
+    if not mine:
+        return ""
+    for mode, wanted in DISPLAY_ENV.items():
+        if mine == set(wanted):
+            return mode
+    return "custom"
+
+
+def with_display(env: list[str], mode: str) -> list[str]:
+    """The variables with the display set to `mode` ("" for the desktop's
+    choice); the others are kept as they are."""
+    kept = [e for e in env if _env_name(e) not in _DISPLAY_NAMES]
+    return kept + list(DISPLAY_ENV.get(mode, []))
+
+
+def dark_on(env: list[str]) -> bool:
+    return set(DARK_ENV) <= {e.strip() for e in env}
+
+
+def with_dark(env: list[str], on: bool) -> list[str]:
+    kept = [e for e in env if _env_name(e) not in _DARK_NAMES]
+    return kept + (list(DARK_ENV) if on else [])
+
+
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _ENV_PREFIX = re.compile(r'^env\s+((?:(?:[A-Za-z_][A-Za-z0-9_]*=[^\s"]*|"[A-Za-z_][A-Za-z0-9_]*=[^"]*")\s+)+)(.*)$',
                          re.DOTALL)

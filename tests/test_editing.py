@@ -212,3 +212,17 @@ def test_every_detailed_category_goes_with_a_main_one():
         keys = [k for k, _n in items]
         assert len(keys) == len(set(keys)) and not set(keys) & mains, main
     assert ed.order_categories(["Emulator", "X-Odd", "Game", "Game"]) == ["Game", "Emulator", "X-Odd"]
+
+
+def test_launch_fixes_are_environment_variables():
+    env = ["FOO=1"]
+    assert ed.display_mode(env) == ""
+    wl = ed.with_display(env, "wayland")
+    assert wl[0] == "FOO=1" and ed.display_mode(wl) == "wayland" and "QT_QPA_PLATFORM=wayland" in wl
+    x = ed.with_display(wl, "x11")
+    assert ed.display_mode(x) == "x11" and "GDK_BACKEND=wayland" not in x and "GDK_BACKEND=x11" in x
+    assert ed.with_display(x, "") == ["FOO=1"]
+    assert ed.display_mode(["QT_QPA_PLATFORM=wayland;xcb"]) == "custom"       # set by hand: left alone
+    dark = ed.with_dark(env, True)
+    assert ed.dark_on(dark) and ed.with_dark(dark, False) == ["FOO=1"]
+    assert not ed.dark_on(["GTK_THEME=Adwaita:dark"])

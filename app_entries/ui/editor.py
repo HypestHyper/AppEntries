@@ -117,6 +117,18 @@ class EditForm(Gtk.Box):
         self.env.add_css_class("textarea")
         self.env.get_buffer().set_text("\n".join(f.env))
         self.env.set_size_request(-1, 64)
+        # Common fixes, set as the variables below so you can see what they do.
+        self._env_quiet = False
+        self.display = Group([("", _("Desktop's choice")), ("wayland", _("Wayland")), ("x11", _("X11")),
+                              ("custom", _("Your own"))], editing.display_mode(f.env), self._display_picked)
+        self.display.set_shown("custom", editing.display_mode(f.env) == "custom")
+        c.append(_field(_("Display"), _("Blurry, flickering or won't start? Try the other one. Wayland is sharper on "
+                                        "scaled screens; X11 works with more older apps. Sets the variables "
+                                        "below for GTK, Qt, Electron and Firefox apps."), self.display))
+        box, self.dark = _switch_field(
+            _("Dark style"), _("For GTK apps that stay light in a dark desktop. Uses the Adwaita dark look."),
+            editing.dark_on(f.env), self._dark_picked)
+        c.append(box)
         c.append(_field(_("Environment variables"), _("Settings passed to this app only, one per line, like "
                                                       "GDK_SCALE=2 or GTK_THEME=Adwaita:dark."), self.env))
         box, self.terminal = _switch_field(_("Run in a terminal"), "", f.terminal, lambda _v: self._changed())
@@ -193,11 +205,42 @@ class EditForm(Gtk.Box):
 
         for e in (self.name, self.generic, self.comment, self.keywords, self.icon, self.command, self.wm_class):
             e.connect("changed", lambda *_: self._changed())
-        self.env.get_buffer().connect("changed", lambda *_: self._changed())
+        self.env.get_buffer().connect("changed", lambda *_: self._env_typed())
         for b in self.desk_buttons.values():
             b.connect("toggled", self._desk_toggled)
 
         self._ready = True
+        self._changed()
+
+    # The Display choice and Dark style switch, and the variables box: each
+    # follows the other.
+
+    def _env_lines(self):
+        buf = self.env.get_buffer()
+        text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+        return [line.strip() for line in text.splitlines() if line.strip()]
+
+    def _set_env(self, lines):
+        self._env_quiet = True
+        self.env.get_buffer().set_text("\n".join(lines))
+        self._env_quiet = False
+        self._changed()
+
+    def _display_picked(self, mode):
+        if mode != "custom":
+            self.display.set_shown("custom", False)
+            self._set_env(editing.with_display(self._env_lines(), mode))
+
+    def _dark_picked(self, on):
+        self._set_env(editing.with_dark(self._env_lines(), on))
+
+    def _env_typed(self):
+        if not self._env_quiet:
+            lines = self._env_lines()
+            mode = editing.display_mode(lines)
+            self.display.set_shown("custom", mode == "custom")
+            self.display.set_active(mode)
+            self.dark.set_value(editing.dark_on(lines))
         self._changed()
 
     def fields(self):
