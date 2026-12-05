@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.4 — 2026-12-05
 
 - **Choose your AppImage folder.** Settings → AppImages: point App Entries at the folder you keep your AppImages
   in, or use the default (`~/Applications`). AppImages there are found for Issues, "Move it to your AppImage
