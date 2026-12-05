@@ -234,3 +234,86 @@ def test_your_own_appimage_folder(tmp_path):
         assert im.appimage_dir(env) == os.path.expanduser("~/Apps/AppImages")
     finally:
         im.set_appimage_dir("")
+
+
+def _png(width):
+    import struct
+    return b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + struct.pack(">II", width, width) + b"\x00" * 40
+
+
+def _squash(tmp_path, files, links=()):
+    src = tmp_path / "tree"
+    for rel, data in files.items():
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src / rel).write_bytes(data)
+    for rel, target in links:
+        os.symlink(target, src / rel)
+    fs = tmp_path / "fs.sqfs"
+    subprocess.run(["mksquashfs", str(src), str(fs), "-quiet", "-noappend", "-all-root"], check=True,
+                   stdout=subprocess.DEVNULL)
+    return fs
+
+
+def _elf_appimage(tmp_path, fs, name="Cam-x86_64.AppImage"):
+    from pathlib import Path
+    elf = bytearray(Path("/bin/true").read_bytes())
+    elf[8:11] = b"AI\x02"
+    out = tmp_path / name
+    out.write_bytes(bytes(elf) + fs.read_bytes())
+    return out
+
+
+ENTRY = (b"[Desktop Entry]\nType=Application\nName=Cam Control\nExec=AppRun --no-sandbox %U\nIcon=cam\n"
+         b"Categories=AudioVideo;\n")
+
+
+@needs_squashfs
+def test_appimage_icon_deep_inside_and_its_options(tmp_path):
+    # .DirIcon is a small icon; the sharp ones are where the app keeps them.
+    fs = _squash(tmp_path, {"cam.desktop": ENTRY, "usr/share/icons/hicolor/32x32/apps/cam.png": _png(32),
+                            "usr/share/icons/hicolor/256x256/apps/cam.png": _png(256)},
+                 links=[(".DirIcon", "usr/share/icons/hicolor/32x32/apps/cam.png")])
+    imp = im.read_appimage(str(_elf_appimage(tmp_path, fs)))
+    assert imp.spec.name == "Cam Control" and imp.spec.args == "--no-sandbox"
+    assert imp.icon == (_png(256), "cam.png")
+
+
+@needs_squashfs
+def test_appimage_entry_and_icon_only_in_usr_share(tmp_path):
+    fs = _squash(tmp_path, {"usr/share/applications/cam.desktop": ENTRY.replace(b"AppRun --no-sandbox", b"cam"),
+                            "usr/share/icons/hicolor/scalable/apps/cam.svg": SVG})
+    imp = im.read_appimage(str(_elf_appimage(tmp_path, fs)))
+    assert imp.spec.name == "Cam Control" and imp.spec.args == ""
+    assert imp.icon == (SVG, "cam.svg")
+
+
+@needs_squashfs
+def test_appimage_read_with_its_own_extractor_follows_links(tmp_path, monkeypatch):
+    # No unsquashfs (or a kind it can't read): its own --appimage-extract is
+    # run, after asking, and links into usr/ are extracted too.
+    fs = _squash(tmp_path, {"cam.desktop": ENTRY, "usr/share/icons/hicolor/512x512/apps/cam.png": _png(512)},
+                 links=[("cam.png", "usr/share/icons/hicolor/512x512/apps/cam.png"), (".DirIcon", "cam.png")])
+    fake = tmp_path / "Cam.AppImage"
+    fake.write_text(f'#!/bin/sh\n[ "$1" = --appimage-extract ] && exec unsquashfs -d squashfs-root -f -no-progress '
+                    f'{fs} "$2" >/dev/null 2>&1\n')
+    monkeypatch.setattr(im, "_unsquash", lambda *a: False)
+    monkeypatch.setattr(im, "_is_real_appimage", lambda p: True)
+    with pytest.raises(im.NeedsRun):
+        im.read_appimage(str(fake))
+    imp = im.read_appimage(str(fake), allow_run=True)
+    assert imp.how == "extract" and imp.spec.name == "Cam Control"
+    assert imp.icon == (_png(512), "cam.png")
+
+
+def test_appimages_not_marked_executable(tmp_path):
+    env = {"HOME": str(tmp_path)}
+    apps = tmp_path / "Applications"
+    apps.mkdir()
+    (apps / "Ready.AppImage").write_bytes(b"x")
+    os.chmod(apps / "Ready.AppImage", 0o755)
+    (apps / "My App.AppImage").write_bytes(b"x")
+    os.chmod(apps / "My App.AppImage", 0o644)
+    (apps / "notes.txt").write_bytes(b"x")
+    stuck = im.not_executable(env)
+    assert stuck == [str(apps / "My App.AppImage")]
+    assert im.chmod_command(stuck) == f"chmod +x -- '{apps}/My App.AppImage'"

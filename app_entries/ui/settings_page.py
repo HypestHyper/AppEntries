@@ -1,6 +1,7 @@
 """The Settings tab of the main window, built from section + card pairs."""
 import os
 from gettext import gettext as _
+from gettext import ngettext
 
 from gi.repository import Gio, GLib, Gtk
 
@@ -190,8 +191,16 @@ class SettingsPage(Gtk.ScrolledWindow):
                       self._appimage_default))
         self._appimage_note = label("", ("small", "faint"), wrap=True, chars=60)
         c.append(self._appimage_note)
+        # AppImages a launcher can't start yet: chmod +x, in a terminal.
+        self._stuck_text = label("", ("body",), wrap=True, chars=40)
+        self._stuck_text.set_hexpand(True)
+        self._stuck_row = hbox(10, self._stuck_text,
+                               button(_("Make executable"), "terminal", "tonal", small=True,
+                                      tooltip=_("Runs chmod +x on them in a terminal"), cb=self._make_executable))
+        c.append(self._stuck_row)
         page.append(c)
         self._sync_appimage_folder()
+        self.connect("map", lambda *_a: self._sync_stuck())
 
         # Export and import
         page.append(section(_("Your changes"),
@@ -233,11 +242,26 @@ class SettingsPage(Gtk.ScrolledWindow):
         folder = os.path.expanduser(chosen) if chosen else importers.applications_dir()
         shown = folder.replace(home, "~", 1) if folder.startswith(home + os.sep) else folder
         set_text(self._appimage_path, shown)
+        self._sync_stuck()
         self._appimage_default.set_visible(bool(chosen))
         set_text(self._appimage_note, (_("Your own folder. AppImages already in other folders stay where they are.")
                                        if chosen else
                                        _("The default, ~/Applications. If you already keep AppImages somewhere, "
                                          "choose that folder.")))
+
+    def _sync_stuck(self):
+        from .. import importers
+        self._stuck = importers.not_executable()
+        n = len(self._stuck)
+        self._stuck_row.set_visible(bool(n))
+        set_text(self._stuck_text, ngettext("{n} AppImage isn't marked executable, so a launcher can't start it.",
+                                            "{n} AppImages aren't marked executable, so a launcher can't start "
+                                            "them.", n).format(n=n))
+
+    def _make_executable(self, *_a):
+        win = self.get_root()
+        if self._stuck and hasattr(win, "_fix"):
+            win._fix("chmod", list(self._stuck))
 
     def _choose_appimage_folder(self, *_a):
         from .. import importers

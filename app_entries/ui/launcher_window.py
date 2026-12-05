@@ -1,6 +1,7 @@
 """Make or change a launcher for a script or program. Every option is
 explained, and nothing is written until Create (or Save) is pressed."""
 import os
+import shlex
 from gettext import gettext as _
 
 from gi.repository import Gdk, Gtk
@@ -64,7 +65,10 @@ class LauncherWindow(Gtk.Box):
             self.spec.icon = symbols.IconChoice("terminal", "outlined", "rounded", "#2e9e7e")
         if self.spec.kind == "program" and self.spec.args.strip():
             # One field now: older launchers' arguments join the program.
-            self.spec.program = (self.spec.program.strip() + " " + self.spec.args.strip()).strip()
+            prog = self.spec.program.strip()
+            if " " in prog and os.path.exists(os.path.expanduser(prog)):
+                prog = shlex.quote(prog)     # a path with spaces stays one word
+            self.spec.program = (prog + " " + self.spec.args.strip()).strip()
             self.spec.args = ""
         self._frames = []   # (frame, text view, header label, remove button) for each set of commands
 

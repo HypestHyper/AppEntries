@@ -52,7 +52,8 @@ class StatusBar(Gtk.Box):
         n = w.report.count if w.report is not None else 0
         if n and here != "issues":
             items.append(("healing", ngettext("{n} issue", "{n} issues", n).format(n=n), "warn",
-                          _("Leftover files, missing programs or duplicates. Open Issues to see them."),
+                          _("Leftover files, missing programs, duplicates or AppImages that can't start. "
+                            "Open Issues to see them."),
                           lambda: w.settings.set("filter", "issues")))
         ups = w.get_application().updates
         if here == "updates":

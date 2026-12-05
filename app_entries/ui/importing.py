@@ -3,6 +3,7 @@ files and Distrobox apps: choose it, App Entries reads it, and the launcher
 form opens filled in, with a card saying what else saving does."""
 import os
 from gettext import gettext as _
+from gettext import ngettext
 
 from gi.repository import GLib, Gtk
 
@@ -110,10 +111,15 @@ def _ask_to_run(win, key, path):
                 name=importers._pretty(path), kind="program", program=path), how="name",
                 notes=[_("Its name and icon weren't read from the file, so check them below.")]))
 
-    Dialog(win, _("Read it by running it?"),
-           _("App Entries reads an AppImage's name, icon and file types with unsquashfs, which isn't installed. "
-             "Without it, the AppImage's own extractor can read them, but that runs the file. Only do this if "
-             "you trust where it came from. Installing squashfs-tools avoids the question."),
+    if importers.shutil.which("unsquashfs"):
+        why = _("This AppImage is packed in a way App Entries can't open on its own, so its name, icon and file "
+                "types can only be read with its own extractor. That runs the file. Only do this if you trust "
+                "where it came from.")
+    else:
+        why = _("App Entries reads an AppImage's name, icon and file types with unsquashfs, which isn't "
+                "installed. Without it, the AppImage's own extractor can read them, but that runs the file. "
+                "Only do this if you trust where it came from. Installing squashfs-tools avoids the question.")
+    Dialog(win, _("Read it by running it?"), why,
            [("cancel", _("Cancel"), "tonal"), ("skip", _("Fill it in myself"), "tonal"),
             ("run", _("Run its extractor"), "filled")], on_response, icon_name="warning",
            icon_class="warn-text", detail=path).present()
@@ -150,8 +156,10 @@ class _Options(Gtk.Box):
             if note:
                 c.append(label(note, ("small", "dim"), wrap=True))
         if imp.spec.mime_types:
-            c.append(label(_("Opens {n} kinds of file, so it'll be in Open With and Defaults for them.")
-                           .format(n=len(imp.spec.mime_types)), ("small", "dim"), wrap=True))
+            n = len(imp.spec.mime_types)
+            c.append(label(ngettext("Opens {n} kind of file, so it'll be in Open With and Defaults for it.",
+                                    "Opens {n} kinds of file, so it'll be in Open With and Defaults for them.", n)
+                           .format(n=n), ("small", "dim"), wrap=True))
         if imp.kind == "exe" and on_runner is not None:
             choices = importers.runners() or [("wine", "Wine")]
             current = "umu" if imp.spec.program.startswith("umu-run") else "wine"

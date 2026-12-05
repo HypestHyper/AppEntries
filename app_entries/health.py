@@ -34,11 +34,13 @@ class Report:
     missing: list[de.App] = field(default_factory=list)      # shown, but the program is gone
     duplicates: list[list[de.App]] = field(default_factory=list)
     owners: dict[str, "packages.Owner"] = field(default_factory=dict)  # for `missing`, by app ID
+    # AppImages a launcher can't start yet: not marked executable.
+    not_executable: list[str] = field(default_factory=list)
 
     @property
     def count(self) -> int:
         return (len(self.legacy) + len(self.leftovers) + len(self.uninstalled) + len(self.missing)
-                + len(self.duplicates))
+                + len(self.duplicates) + len(self.not_executable))
 
 
 def source_of(app: de.App) -> str:

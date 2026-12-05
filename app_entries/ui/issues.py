@@ -71,13 +71,15 @@ class IssuesPage(Gtk.ScrolledWindow):
                tuple((l.path, l.hidden) for l in report.uninstalled), tuple(l.path for l in report.reinstalled),
                tuple((a.id, a.missing) for a in report.missing),
                tuple(sorted((k, o.command) for k, o in report.owners.items())),
-               tuple(tuple((a.id, a.hidden) for a in g) for g in report.duplicates))
+               tuple(tuple((a.id, a.hidden) for a in g) for g in report.duplicates),
+               tuple(report.not_executable))
         if sig == self._signature and not force:
             return
         self._signature = sig
         clear(self.page)
 
         back = report.reinstalled if not self._settings.get("restore-reinstalled-edits") else []
+        stuck = report.not_executable
         if not report.count and not back:
             empty = vbox(10, icon("check_circle", ("big", "accent")),
                          label(_("Nothing to fix"), ("title",), xalign=0.5),
@@ -89,6 +91,20 @@ class IssuesPage(Gtk.ScrolledWindow):
             self._data_section()
             self._options()
             return
+
+        if stuck:
+            self._section(
+                _("AppImages that can't start yet"),
+                _("These AppImages aren't marked executable, so a launcher or the menu can't start them. "
+                  "Your file manager asks before opening one, which is why they may open from there. "
+                  "Make executable runs chmod +x on them in a terminal, so you see exactly what's done. "
+                  "Only do it for AppImages you trust."),
+                _("Make all executable"), "chmod", stuck,
+                [_row(_glyph_tile("deployed_code"), os.path.basename(p), p,
+                      button(_("Make executable"), style="tonal", small=True,
+                             tooltip=_("Runs chmod +x on it in a terminal"),
+                             cb=lambda _b, p=p: self._fix("chmod", [p])))
+                 for p in stuck])
 
         if report.legacy:
             self._section(

@@ -15,6 +15,14 @@
   installed (Flatpaks' `~/.var/app`, Snaps' `~/snap`, and app folders in `~/.config`, `~/.local/share`,
   `~/.local/state` and `~/.cache`), with their size. Move them to the Trash one at a time or all together;
   Undo puts them back.
+- **AppImages that can't start.** AppImages in your AppImage folder (and the usual places) that aren't marked
+  executable are listed in Issues and in Settings → AppImages. Make executable runs `chmod +x` on them in a
+  terminal, so you see exactly what runs.
+- **New launchers for AppImages find their icon.** Many AppImages keep their entry and icon as links to files
+  deeper inside, which weren't followed, so the name and icon were often missing. They're followed now, the
+  sharpest icon is picked (an SVG, or the biggest PNG), and an entry kept only in `usr/share/applications` is
+  found too. Options the app's own entry starts it with, like `--no-sandbox`, are kept. AppImages packed in a
+  way App Entries can't open on its own now ask to use their own extractor instead of giving up.
 - **Working folder.** Set the folder an app starts in, typed or chosen. `~` is saved as the full path, since
   launchers don't expand it there.
 - **Your own quick actions.** Add commands to an app's right-click menu in launchers and docks, with a name, a

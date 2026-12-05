@@ -330,7 +330,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._new_ids = set()   # apps marked New: until you open their page
         self.app_updates_newer = []     # apps and tools with a newer version: a dot on their row
         # Back to the window (after updating in a terminal, say): dots for what was updated go.
-        self.connect("notify::is-active", lambda *_a: self.is_active() and self._recheck_dots())
+        self.connect("notify::is-active", lambda *_a: self.is_active() and self._back_in_window())
         self.app_update_results = {}    # GitHub checks made this run, by app ID
         self.app_update_info = {}       # the new version, for the dot's tooltip
         self._app_checked = 0.0         # when the daily check last ran (saved with the dots)
@@ -733,6 +733,18 @@ class MainWindow(Gtk.ApplicationWindow):
     def _still_waiting(self, newer, info):
         from .. import app_updates
         return app_updates.still_waiting(newer, info, self._execs(newer))
+
+    def _back_in_window(self):
+        self._recheck_dots()
+        if self.report is not None:
+            # AppImages made executable in a terminal, say: a quick look.
+            stuck = importers.not_executable()
+            if stuck != self.report.not_executable:
+                self.report.not_executable = stuck
+                if self.issues is not None:
+                    self.issues.update(self.report)
+                self.rail.set_count("issues", self.report.count)
+                self.status.update()
 
     def _recheck_dots(self):
         """Drop dots for AppImages and Flatpaks that changed since the check.
@@ -1371,6 +1383,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 found = importers.find_without_launcher(apps)
             except OSError:
                 found = []
+            report.not_executable = importers.not_executable()
             return apps, report, new, found
 
         def marked(result):
@@ -1771,6 +1784,11 @@ class MainWindow(Gtk.ApplicationWindow):
                               _("Couldn't remove the edits"))
         elif kind == "data":
             self._trash_data(targets)
+        elif kind == "chmod":
+            # In a terminal, so you see exactly what runs. The Issues page
+            # looks again when you come back to the window.
+            from .install_section import _run_terminal
+            _run_terminal(self, [importers.chmod_command(list(targets))])
         elif kind == "bring-back":
             self._run_changes(lambda: [overrides.plan_bring_back(l.id, l.name, l.path) for l in targets],
                               lambda n: n_("Your edits apply again to {n} app",

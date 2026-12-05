@@ -166,20 +166,29 @@ def _unsquash(path: str, offset: int, dest: str, wanted: list[str]) -> bool:
     return r.returncode == 0 and os.path.isdir(dest)
 
 
-def _extract_run(path: str, dest_parent: str, wanted: list[str]) -> bool:
-    """The AppImage's own extractor: this runs the file (only after asking)."""
+def _extract_run(path: str, dest: str, wanted: list[str]) -> bool:
+    """The AppImage's own extractor: this runs the file (only after asking).
+    Each call extracts into a fresh folder, then adds what came out to `dest`."""
     if not os.access(path, os.X_OK):
         os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
-    ok = False
-    for pattern in wanted:
-        try:
-            r = subprocess.run([os.path.abspath(path), "--appimage-extract", pattern], cwd=dest_parent,
+    work = tempfile.mkdtemp(prefix="x", dir=os.path.dirname(dest))
+    try:
+        for pattern in wanted:
+            try:
+                subprocess.run([os.path.abspath(path), "--appimage-extract", pattern], cwd=work,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
                                env=dict(os.environ, APPIMAGE_EXTRACT_AND_RUN="0"))
-            ok = ok or r.returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    return ok and os.path.isdir(os.path.join(dest_parent, "squashfs-root"))
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        out = os.path.join(work, "squashfs-root")
+        if not os.path.isdir(out):
+            return False
+        shutil.copytree(out, dest, symlinks=True, dirs_exist_ok=True)
+        return True
+    except OSError:
+        return False
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _resolve_in(root: str, rel: str) -> Optional[str]:
@@ -197,55 +206,163 @@ def _resolve_in(root: str, rel: str) -> Optional[str]:
     return p
 
 
+def _link_target(root: str, rel: str) -> Optional[str]:
+    """Where a link in the extracted tree points, as a path inside the
+    AppImage, when that isn't extracted yet."""
+    p = os.path.join(root, rel)
+    if not os.path.islink(p):
+        return None
+    target = os.readlink(p)
+    if os.path.isabs(target):
+        inside = target.lstrip("/")
+    else:
+        inside = os.path.relpath(os.path.normpath(os.path.join(os.path.dirname(p), target)), root)
+    if inside.startswith("..") or os.path.lexists(os.path.join(root, inside)):
+        return None
+    return inside
+
+
+def _png_size(data: bytes) -> int:
+    """A PNG's width, from its header (0 if it can't be read)."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
+        return struct.unpack(">I", data[16:20])[0]
+    return 0
+
+
+def _program_args(exec_line: str) -> str:
+    """Options the AppImage's own entry starts it with, like --no-sandbox,
+    which some apps need. Field codes and the program itself are left out."""
+    try:
+        words = shlex.split(exec_line)
+    except ValueError:
+        return ""
+    if not words or os.path.basename(words[0]) == "env":
+        return ""
+    keep = [w for w in words[1:] if w.startswith("-") and "%" not in w]
+    return " ".join(shlex.quote(w) for w in keep)
+
+
+# Where AppImages keep their icons, best first, for an icon named NAME.
+_ICON_PLACES = ["usr/share/icons/hicolor/scalable/apps/{n}.svg", "usr/share/icons/hicolor/*/apps/{n}.png",
+                "usr/share/pixmaps/{n}.svg", "usr/share/pixmaps/{n}.png", "usr/share/icons/*/*/apps/{n}.svg",
+                "usr/share/icons/*/*/apps/{n}.png"]
+
+
 def read_appimage(path: str, allow_run: bool = False) -> Import:
     path = os.path.abspath(path)
     spec = launchers.Spec(name=_pretty(path), kind="program", program=path, categories=["Utility"])
     imp = Import("appimage", path, spec, version=_version_in(path))
     with tempfile.TemporaryDirectory(prefix="app-entries-appimage-") as tmp:
-        root = None
-        wanted = ["*.desktop", ".DirIcon", "*.png", "*.svg"]
+        root = os.path.join(tmp, "r")
         try:
             offset = squashfs_offset(path)
         except (OSError, ValueError):
             offset = None
-        if offset is not None and _unsquash(path, offset, os.path.join(tmp, "r"), wanted):
-            root, imp.how = os.path.join(tmp, "r"), "squashfs"
-        elif allow_run and _extract_run(path, tmp, wanted):
-            root, imp.how = os.path.join(tmp, "squashfs-root"), "extract"
-        elif not allow_run and offset is not None:
+        first = ["*.desktop", ".DirIcon", "*.png", "*.svg"]
+        if offset is not None and _unsquash(path, offset, root, first):
+            imp.how = "squashfs"
+        elif allow_run and is_appimage(path) and _extract_run(path, root, first):
+            imp.how = "extract"
+        elif not allow_run and _is_real_appimage(path):
+            # Not readable without running it: no unsquashfs, or a kind of
+            # AppImage it can't read. Ask first.
             raise NeedsRun(path)
-        if root is None:
+        else:
             imp.how = "name"
             imp.notes.append("Its name and icon couldn't be read from the file, so check them below.")
             return imp
-        entries = sorted(n for n in os.listdir(root) if n.endswith(".desktop"))
+
+        def more(patterns):
+            if imp.how == "squashfs":
+                _unsquash(path, offset, root, patterns)
+            else:
+                _extract_run(path, root, patterns)
+
+        # Its entry: at the top, as AppImages should have it, or where
+        # the app keeps it.
+        entry = next((n for n in sorted(os.listdir(root)) if n.endswith(".desktop")), None)
+        if entry and _resolve_in(root, entry) is None and _link_target(root, entry):
+            more([_link_target(root, entry)])
+        if entry is None or _resolve_in(root, entry) is None:
+            more(["usr/share/applications/*.desktop"])
+            apps = os.path.join(root, "usr", "share", "applications")
+            found = sorted(n for n in os.listdir(apps) if n.endswith(".desktop")) if os.path.isdir(apps) else []
+            entry = os.path.join("usr", "share", "applications", found[0]) if found else None
         d = {}
-        if entries:
-            p = _resolve_in(root, entries[0])
-            if p:
-                d = de.DesktopFile.load(p).group_dict()
-                _from_entry(spec, d)
-                imp.version = de.unescape(d.get("X-AppImage-Version", "")) or imp.version
-        icon_name = de.unescape(d.get("Icon", ""))
-        # The icon at the top named as the entry says, or .DirIcon; links
-        # to icons deeper in are followed, after extracting those too.
-        candidates = [icon_name + ext for ext in (".svg", ".png")] if icon_name else []
-        candidates.append(".DirIcon")
-        for rel in candidates:
-            p = _resolve_in(root, rel)
-            if p is None and os.path.islink(os.path.join(root, rel)) and offset is not None and imp.how == "squashfs":
-                target = os.path.normpath(os.path.join("/", os.readlink(os.path.join(root, rel)))).lstrip("/")
-                _unsquash(path, offset, root, [target])
-                p = _resolve_in(root, rel)
-            if p is None:
-                continue
-            with open(p, "rb") as f:
-                data = f.read(MAX_ICON + 1)
-            if _icon_ok(data):
-                kind = icon_library.check(data)
-                imp.icon = (data, (icon_name or spec.name or "appimage") + "." + kind)
-                break
+        p = _resolve_in(root, entry) if entry else None
+        if p:
+            d = de.DesktopFile.load(p).group_dict()
+            _from_entry(spec, d)
+            imp.version = de.unescape(d.get("X-AppImage-Version", "")) or imp.version
+            spec.args = _program_args(de.unescape(d.get("Exec", "")))
+
+        imp.icon = _appimage_icon(root, de.unescape(d.get("Icon", "")), more)
+        if imp.icon:
+            imp.icon = (imp.icon[0], (_icon_base(de.unescape(d.get("Icon", ""))) or spec.name or "appimage")
+                        + "." + imp.icon[1])
+        else:
+            imp.notes.append("No icon was found in it, so choose one below.")
     return imp
+
+
+def _icon_base(icon: str) -> str:
+    """An entry's Icon as a plain name: no folder, no .png or .svg."""
+    return re.sub(r"\.(png|svg|xpm)$", "", os.path.basename(icon), flags=re.IGNORECASE)
+
+
+def _is_real_appimage(path: str) -> bool:
+    """Marked as an AppImage inside, not only named like one."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(11)
+    except OSError:
+        return False
+    return head[:4] == b"\x7fELF" and head[8:11] in (b"AI\x01", b"AI\x02")
+
+
+def _appimage_icon(root: str, icon: str, more) -> Optional[tuple[bytes, str]]:
+    """(data, "svg" or "png"): the best icon in an extracted AppImage. Links
+    (.DirIcon usually is one) are followed, extracting what they point to."""
+    name = _icon_base(icon)
+    tops = []
+    if icon:
+        if "/" in icon:
+            tops.append(icon.lstrip("/"))
+        tops += [name + ".svg", name + ".png", icon]
+    tops.append(".DirIcon")
+
+    def read(rel):
+        for _ in range(8):     # a link to a link to a file
+            target = _link_target(root, rel)
+            if not target:
+                break
+            more([target])
+        p = _resolve_in(root, rel)
+        if p is None:
+            return None
+        with open(p, "rb") as f:
+            data = f.read(MAX_ICON + 1)
+        return data if _icon_ok(data) else None
+
+    found = []
+    for rel in dict.fromkeys(tops):
+        data = read(rel)
+        if data:
+            found.append(data)
+    if name and not any(icon_library.check(x) == "svg" or _png_size(x) >= 128 for x in found):
+        # Nothing sharp at the top: look where the app keeps its icons.
+        more([pat.format(n=name) for pat in _ICON_PLACES])
+        for base, _dirs, files in os.walk(os.path.join(root, "usr", "share")):
+            for f in files:
+                if _icon_base(f) == name and f.lower().endswith((".png", ".svg")):
+                    data = read(os.path.relpath(os.path.join(base, f), root))
+                    if data:
+                        found.append(data)
+    if not found:
+        return None
+    # An SVG first, then the biggest PNG.
+    best = max(found, key=lambda x: (icon_library.check(x) == "svg", _png_size(x)))
+    return best, icon_library.check(best)
 
 
 # ---------------------------------------------------------------------------
@@ -635,14 +752,46 @@ def has_entry(source: str, apps, env=None, started=None) -> bool:
     return False
 
 
+def _appimage_folders(env=None) -> list[str]:
+    folders = [os.path.join(home(env), rel) for rel in APP_FOLDERS]
+    if _appimage_dir and os.path.realpath(_appimage_dir) not in {os.path.realpath(f) for f in folders}:
+        folders.insert(0, _appimage_dir)
+    return folders
+
+
+def not_executable(env=None) -> list[str]:
+    """AppImages in the usual places (your AppImage folder first) that
+    aren't marked executable, so a launcher can't start them yet."""
+    out = []
+    for d in _appimage_folders(env):
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for n in names:
+            p = os.path.join(d, n)
+            if n.startswith(".") or not n.lower().endswith(".appimage"):
+                continue
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode) and not st.st_mode & stat.S_IXUSR and p not in out:
+                out.append(p)
+    return out
+
+
+def chmod_command(paths: list[str]) -> str:
+    """The command that marks them executable, to run in a terminal."""
+    return "chmod +x -- " + " ".join(shlex.quote(p) for p in paths)
+
+
 def find_without_launcher(apps, env=None) -> list[tuple[str, str]]:
     """(path, kind) of AppImages, Windows programs and app folders in the
     usual places that no launcher starts yet. Only looks; changes nothing."""
     out = []
     started = None
-    folders = [os.path.join(home(env), rel) for rel in APP_FOLDERS]
-    if _appimage_dir and os.path.realpath(_appimage_dir) not in {os.path.realpath(f) for f in folders}:
-        folders.insert(0, _appimage_dir)
+    folders = _appimage_folders(env)
     downloads = os.path.join(home(env), "Downloads")
     for d in folders:
         rel = "Downloads" if d == downloads else d
