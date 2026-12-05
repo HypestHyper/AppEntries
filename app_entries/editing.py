@@ -106,12 +106,16 @@ DESKTOPS = [
 # Common launch fixes, as the environment variables they set. Each toolkit
 # reads its own: GTK, Qt, Electron (28 and newer), Firefox and SDL.
 DISPLAY_ENV = {
-    "wayland": ["GDK_BACKEND=wayland", "QT_QPA_PLATFORM=wayland", "ELECTRON_OZONE_PLATFORM_HINT=wayland",
+    # Wayland first, X11 if there's no Wayland (an X11 session): the app still starts.
+    "wayland": ["GDK_BACKEND=wayland,x11", "QT_QPA_PLATFORM=wayland;xcb", "ELECTRON_OZONE_PLATFORM_HINT=wayland",
                 "MOZ_ENABLE_WAYLAND=1"],
     "x11": ["GDK_BACKEND=x11", "QT_QPA_PLATFORM=xcb", "ELECTRON_OZONE_PLATFORM_HINT=x11", "MOZ_ENABLE_WAYLAND=0",
             "SDL_VIDEODRIVER=x11"],
 }
 DARK_ENV = ["GTK_THEME=Adwaita:dark", "ADW_DEBUG_COLOR_SCHEME=prefer-dark"]
+# What Wayland was before it fell back to X11: still shown as Wayland.
+_OLD_WAYLAND = ["GDK_BACKEND=wayland", "QT_QPA_PLATFORM=wayland", "ELECTRON_OZONE_PLATFORM_HINT=wayland",
+                "MOZ_ENABLE_WAYLAND=1"]
 _DISPLAY_NAMES = {e.split("=", 1)[0] for v in DISPLAY_ENV.values() for e in v}
 _DARK_NAMES = {e.split("=", 1)[0] for e in DARK_ENV}
 
@@ -126,7 +130,7 @@ def display_mode(env: list[str]) -> str:
     mine = {e.strip() for e in env if _env_name(e) in _DISPLAY_NAMES}
     if not mine:
         return ""
-    for mode, wanted in DISPLAY_ENV.items():
+    for mode, wanted in (*DISPLAY_ENV.items(), ("wayland", _OLD_WAYLAND)):
         if mine == set(wanted):
             return mode
     return "custom"
@@ -234,7 +238,7 @@ def join_env(env: list[str], command: str) -> str:
     env = [e.strip() for e in env if e.strip()]
     if not env:
         return command.strip()
-    args = [f'"{e}"' if (" " in e or "\t" in e) else e for e in env]
+    args = [f'"{e}"' if any(c in e for c in " \t;") else e for e in env]
     return "env " + " ".join(args) + " " + command.strip()
 
 

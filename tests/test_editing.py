@@ -218,11 +218,15 @@ def test_launch_fixes_are_environment_variables():
     env = ["FOO=1"]
     assert ed.display_mode(env) == ""
     wl = ed.with_display(env, "wayland")
-    assert wl[0] == "FOO=1" and ed.display_mode(wl) == "wayland" and "QT_QPA_PLATFORM=wayland" in wl
+    assert wl[0] == "FOO=1" and ed.display_mode(wl) == "wayland" and "QT_QPA_PLATFORM=wayland;xcb" in wl
     x = ed.with_display(wl, "x11")
     assert ed.display_mode(x) == "x11" and "GDK_BACKEND=wayland" not in x and "GDK_BACKEND=x11" in x
     assert ed.with_display(x, "") == ["FOO=1"]
-    assert ed.display_mode(["QT_QPA_PLATFORM=wayland;xcb"]) == "custom"       # set by hand: left alone
+    assert "GDK_BACKEND=wayland,x11" in wl and "QT_QPA_PLATFORM=wayland;xcb" in wl   # falls back to X11
+    assert ed.split_env(ed.join_env(wl, "app"))[0] == wl
+    assert ed.display_mode(["GDK_BACKEND=wayland", "QT_QPA_PLATFORM=wayland", "ELECTRON_OZONE_PLATFORM_HINT=wayland",
+                            "MOZ_ENABLE_WAYLAND=1"]) == "wayland"            # saved by an earlier version
+    assert ed.display_mode(["QT_QPA_PLATFORM=wayland"]) == "custom"       # set by hand: left alone
     dark = ed.with_dark(env, True)
     assert ed.dark_on(dark) and ed.with_dark(dark, False) == ["FOO=1"]
     assert not ed.dark_on(["GTK_THEME=Adwaita:dark"])

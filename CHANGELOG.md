@@ -10,7 +10,7 @@
   check, this runs once a day when App Entries starts, never in the background while it's open.
 - **Launch fixes as switches.** An app's page can start it with Wayland or X11, or in dark style, without
   typing environment variables. The switches and the variables box stay in step, and anything you've typed
-  yourself is kept.
+  yourself is kept. Wayland falls back to X11 when there's no Wayland (an X11 session), so the app still starts.
 - **Data left by apps that are gone.** Issues lists settings and data folders of apps that are no longer
   installed (Flatpaks' `~/.var/app`, Snaps' `~/snap`, and app folders in `~/.config`, `~/.local/share`,
   `~/.local/state` and `~/.cache`), with their size. Move them to the Trash one at a time or all together;
