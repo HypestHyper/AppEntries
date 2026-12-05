@@ -161,8 +161,9 @@ class UpdatesPage(Gtk.Box):
                        ("small", "faint"), wrap=True, chars=60))
         c.append(label(_("Watching your other apps covers what your system's package manager doesn't update: "
                          "AppImages, apps from GitHub, apps installed with pip, pipx or uv, git copies, tools in "
-                         "Tools, and Flatpaks. Once a day it reads their public release pages (and asks Flatpak), "
-                         "and a small dot marks what has a newer version. Nothing is downloaded until you press "
+                         "Tools, Flatpaks and Snaps. Once a day, when App Entries starts, it reads their public "
+                         "release pages (and asks Flatpak and Snap), and a small dot marks what has a newer "
+                         "version. Nothing is downloaded until you press "
                          "Update on its page."), ("small", "faint"), wrap=True, chars=60))
         self.append(c)
 

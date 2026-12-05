@@ -135,3 +135,25 @@ def test_the_daily_check_runs_once_a_day(tmp_path, monkeypatch):
     au.save_state(t, ["a.desktop"], info={"a.desktop": "2.0"})
     assert not au.due(now=t + 3600) and au.due(now=t + 25 * 3600)
     assert au.load_state()["newer"] == ["a.desktop"] and au.load_state()["info"] == {"a.desktop": "2.0"}
+
+
+SNAP_LIST = """Name     Version  Rev   Size   Publisher   Notes
+firefox  133.0    5437  85MB   mozilla✓    -
+spotify  1.2.50   81    170MB  spotify✓    -
+"""
+
+
+def test_snaps_with_an_update_waiting(tmp_path):
+    import os
+    (tmp_path / "firefox").mkdir()
+    os.symlink("5401", tmp_path / "firefox" / "current")
+    run = fake({("snap", "refresh", "--list"): (0, SNAP_LIST)})
+    found = au.snap_waiting(run, lambda t: "/usr/bin/snap", root=str(tmp_path))
+    assert found == {"firefox": {"version": "133.0", "rev": "5401"}, "spotify": {"version": "1.2.50", "rev": ""}}
+    assert au.snap_waiting(fake({("snap",): (0, "All snaps up to date.\n")}), lambda t: "/usr/bin/snap") == {}
+    assert au.snap_waiting(run, lambda t: None) == {}                 # no Snap, no question
+    assert au.snap_still_waiting("firefox", run) is True and au.snap_still_waiting("vlc", run) is False
+    assert au.snap_still_waiting("firefox", fake({})) is None
+    assert au.snap_update_cmd("firefox", lambda t: "/usr/bin/" + t if t == "sudo" else None) == \
+        ["sudo", "snap", "refresh", "firefox"]
+    assert au.snap_revision("firefox", str(tmp_path)) == "5401"

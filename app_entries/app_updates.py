@@ -262,10 +262,66 @@ def flatpak_update_cmd(fid: str, scope: str, branch: str = "") -> list[str]:
     return ["flatpak", "update", _flag(scope or "system"), f"{fid}//{branch}" if branch else fid]
 
 
+# ---------------------------------------------------------------------------
+# Snaps: snapd updates them by itself, but can be held back or slow to
+
+
+def snap_revision(name: str, root: str = "/snap") -> str:
+    """The revision of the snap installed now, read from /snap (no question
+    to snapd), or ""."""
+    try:
+        return os.readlink(os.path.join(root, name, "current")).rstrip("/").rsplit("/", 1)[-1]
+    except OSError:
+        return ""
+
+
+def _snap_rows(text: str) -> list[tuple[str, str]]:
+    out = []
+    for line in text.splitlines():
+        cols = line.split()
+        if len(cols) >= 2 and cols[0] != "Name" and not line.startswith("All snaps"):
+            out.append((cols[0], cols[1]))
+    return out
+
+
+def snap_waiting(run=None, which=None, root: str = "/snap") -> dict[str, dict]:
+    """Snaps with a newer version waiting: {name: {"version": the new
+    version, "rev": the installed revision}}. One question to snapd, which
+    asks the Snap Store."""
+    import shutil
+
+    from . import pkgmanagers
+    run = run or pkgmanagers.run
+    if not (which or shutil.which)("snap"):
+        return {}
+    r = run(["snap", "refresh", "--list"])
+    if r is None or r[0] != 0:
+        return {}
+    return {name: {"version": version, "rev": snap_revision(name, root)} for name, version in _snap_rows(r[1])}
+
+
+def snap_still_waiting(name: str, run=None) -> Optional[bool]:
+    """Ask snapd again about one snap (for its page). None if it couldn't say."""
+    from . import pkgmanagers
+    run = run or pkgmanagers.run
+    r = run(["snap", "refresh", "--list"])
+    if r is None or r[0] != 0:
+        return None
+    return any(n == name for n, _v in _snap_rows(r[1]))
+
+
+def snap_update_cmd(name: str, which=None) -> list[str]:
+    """`snap refresh` for just this snap; snapd wants an administrator."""
+    import shutil
+
+    from . import pkgmanagers
+    return pkgmanagers.as_root(["snap", "refresh", name], which or shutil.which)
+
+
 def still_waiting(newer: list, info: dict, execs: dict, home: str = "") -> tuple[list, dict]:
     """The saved dots, minus AppImages whose file has changed since the check
     (updated with Use a newer file, or outside App Entries) and Flatpaks
-    updated since. `execs`: each app's command, by key. Only reads files;
+    updated since, and Snaps refreshed since. `execs`: each app's command, by key. Only reads files;
     nothing goes online, so it can run in the background."""
     from . import appimages
     keep = []
@@ -280,6 +336,10 @@ def still_waiting(newer: list, info: dict, execs: dict, home: str = "") -> tuple
             now = flatpak_commit(found["flatpak"], found.get("scope", "system"), home,
                                  found.get("arch", ""), found.get("branch", ""))
             if now and not _same_commit(now, found["commit"]):
+                continue
+        if isinstance(found, dict) and found.get("snap") and found.get("rev"):
+            now = snap_revision(found["snap"])
+            if now and now != found["rev"]:
                 continue
         keep.append(key)
     return keep, {k: v for k, v in info.items() if k in keep}

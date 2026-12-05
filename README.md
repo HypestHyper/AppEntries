@@ -74,7 +74,7 @@
   <a href="docs/screenshots/default-apps.png"><img alt="Default apps: web browser, email, files, text, PDFs, pictures, videos and music, each with the app that opens them" src="docs/screenshots/default-apps.png" width="400"></a>
 - **History** of every change, each with Undo, kept between sessions.
 - **Export / Import** your changes to set up another computer.
-- **Updates**: App Entries' own updates with one button. It also watches your other apps that the system's package manager doesn't update (AppImages, apps from GitHub, pip/pipx/uv apps, git copies, tools and Flatpaks), once a day: a small dot marks one with a newer version, and its page has the Update button.
+- **Updates**: App Entries' own updates with one button. It also watches your other apps that the system's package manager doesn't update (AppImages, apps from GitHub, pip/pipx/uv apps, git copies, tools, Flatpaks and Snaps), once a day when it starts: a small dot marks one with a newer version, and its page has the Update button.
 - A **command line** for scripts, and full keyboard and screen reader support.
 - Light and dark themes and a responsive layout. The accent can follow your desktop's (GNOME and KDE settings, or the colours Noctalia, matugen, wallust and other theme tools write for GTK apps), and palettes like Catppuccin, Gruvbox, Nord, Rosé Pine, Tokyo Night, Everforest and Solarized restyle the whole app.<br>
   <a href="docs/screenshots/settings.png"><img alt="Settings: accent colours with a colour picker, palettes, light or dark, and size" src="docs/screenshots/settings.png" width="400"></a>

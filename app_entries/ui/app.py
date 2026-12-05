@@ -785,6 +785,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         apps = [i.app for i in self.apps.items()]
         flatpaks = {uninstall._flatpak_id(a): a.id for a in apps if a.source == "flatpak"}
+        snaps = {uninstall._snap_name(a): a.id for a in apps if a.source == "snap"}
         # The installation each Flatpak's launcher comes from (an edited copy: the
         # original it was made from): that copy is the one to update.
         prefer = {}
@@ -805,6 +806,9 @@ class MainWindow(Gtk.ApplicationWindow):
             for fid, found in app_updates.flatpak_waiting(prefer=prefer).items():
                 if fid in flatpaks:
                     info[flatpaks[fid]] = {"version": "", "flatpak": fid, **found}
+            for name, found in app_updates.snap_waiting().items():
+                if name in snaps:
+                    info[snaps[name]] = {"snap": name, **found}
             checked = time.time()
             app_updates.save_state(checked, list(info), info=info)
             return items, info, checked

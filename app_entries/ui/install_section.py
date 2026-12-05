@@ -220,6 +220,25 @@ class InstallSection(Gtk.Box):
                                              tooltip=terminal.shown(cmd), cb=lambda *_a: _run_terminal(self, cmd))))
                 c.append(waiting)
                 self._recheck_flatpak(d.package, scope, waiting, arch, branch)
+        if d.kind == "snap":
+            note = self.win.update_note(self.key) if self.win is not None else ""
+            found = (getattr(self.win, "app_update_info", {}) or {}).get(self.key) if note else None
+            if isinstance(found, dict) and found.get("snap"):
+                # snapd updates snaps by itself, but can be held back or not have got to it yet.
+                cmd = [app_updates.snap_update_cmd(found["snap"])]
+                version = found.get("version", "")
+                waiting = vbox(8)
+                waiting.add_css_class("card-inner")
+                waiting.append(hbox(10, Gtk.Box(css_classes=["update-dot"], valign=Gtk.Align.CENTER),
+                                    label(_("Version {version} is waiting in Snap.").format(version=version)
+                                          if version else _("An update is waiting in Snap."), ("body",),
+                                          wrap=True)))
+                waiting.append(label(_("Snap usually installs it by itself within a few hours. Update now asks "
+                                       "for your password in a terminal."), ("small", "dim"), wrap=True))
+                waiting.append(_start(button(_("Update in terminal"), "terminal", "tonal", small=True,
+                                             tooltip=terminal.shown(cmd), cb=lambda *_a: _run_terminal(self, cmd))))
+                c.append(waiting)
+                self._recheck_snap(found["snap"], waiting)
         if d.kind in ("appimage", "file") and d.made not in ("webapp", "commands"):
             c.append(GitHubPart(self.app, d, src, self._here, self.win, self.key))
         elif d.kind == "package" and src is not None and d.made != "webapp":
@@ -243,6 +262,20 @@ class InstallSection(Gtk.Box):
                 if hasattr(win, "check_result"):
                     win.check_result(key, False)
         run_bg(lambda: app_updates.flatpak_still_waiting(fid, scope, arch=arch, branch=branch), done)
+
+    def _recheck_snap(self, name, waiting):
+        """Ask snapd again, in the background: if it refreshed the snap since
+        the daily check, the dot goes."""
+        here, win, key = self._here, self.win, self.key
+
+        def done(r):
+            if isinstance(r, Exception) or r is None or not here():
+                return
+            if r is False:
+                waiting.set_visible(False)
+                if hasattr(win, "check_result"):
+                    win.check_result(key, False)
+        run_bg(lambda: app_updates.snap_still_waiting(name), done)
 
     # -- the dependency lists, read when opened ------------------------------
 
