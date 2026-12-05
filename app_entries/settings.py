@@ -30,6 +30,7 @@ DEFAULTS = {
     "maximized": False,
     "check-updates": True,
     "check-app-updates": True,
+    "appimage-folder": "",      # where you keep AppImages; "" is ~/Applications
     "update-notify": True,
     "update-test": False,
     "last-update-check": 0,

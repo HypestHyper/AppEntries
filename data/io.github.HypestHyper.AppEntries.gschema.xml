@@ -118,6 +118,11 @@
       <default>false</default>
       <summary>Window maximized</summary>
     </key>
+    <key name="appimage-folder" type="s">
+      <default>''</default>
+      <summary>Your AppImage folder</summary>
+      <description>Where you keep AppImages: App Entries moves new ones there when it makes their launcher, downloads them there from GitHub, and looks there for AppImages without a launcher. Empty means ~/Applications.</description>
+    </key>
     <key name="check-app-updates" type="b">
       <default>true</default>
       <summary>Watch your other apps for new versions</summary>

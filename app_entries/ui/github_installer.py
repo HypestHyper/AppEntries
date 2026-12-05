@@ -230,7 +230,7 @@ class GitHubInstaller(Gtk.Window):
         self.progress.append(text)
         self.progress.append(bar)
         if ch.kind == "appimage":
-            folder = importers.applications_dir()
+            folder = importers.appimage_dir()
         elif ch.kind == "archive":
             folder = os.path.join(GLib.get_user_cache_dir(), "app-entries", "downloads")
         else:

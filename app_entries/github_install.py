@@ -152,7 +152,7 @@ def choices(rel: github_apps.Release, manager: str = "", machine: str = "") -> l
             continue
         if ext == ".appimage":
             out.append(Choice("appimage", "AppImage", "A single file that runs on any distribution. Kept in "
-                              "~/Applications, with a menu entry and updates from GitHub.", a))
+                              "your AppImage folder, with a menu entry and updates from GitHub.", a))
         elif ext in ARCHIVES:
             if "src" in low or "source" in low:
                 continue

@@ -73,7 +73,7 @@ def start(win, key, path=None):
     patterns, name = PATTERNS.get(key, (None, None))
     choose_file(win, {k: t for k, t, _g, _w in KINDS}[key].rstrip("…"),
                 lambda p: _read(win, key, p), folder=key == "folder", patterns=patterns, filter_name=name,
-                start=importers.applications_dir() if os.path.isdir(importers.applications_dir()) else None)
+                start=importers.appimage_dir() if os.path.isdir(importers.appimage_dir()) else None)
 
 
 def _read(win, key, path, allow_run=False, runner=None):
@@ -134,12 +134,14 @@ class _Options(Gtk.Box):
         where.set_tooltip_text(imp.source)
         c.append(vbox(2, head, where))
         self.move = None
-        if imp.kind in ("appimage", "folder") and not importers.in_applications(imp.source):
+        if imp.kind in ("appimage", "folder") and not importers.in_applications(imp.source, kind=imp.kind):
             self.move = Toggle(True)
-            text = vbox(2, label(_("Move it to your Applications folder"), ("body",)),
+            title = (_("Move it to your AppImage folder") if imp.kind == "appimage"
+                     else _("Move it to your Applications folder"))
+            text = vbox(2, label(title, ("body",)),
                         label(_("To {path}, so it keeps working if you tidy up Downloads.")
-                              .format(path=importers.moved_path(imp.source)), ("small", "dim"), wrap=True,
-                              chars=40))
+                              .format(path=importers.moved_path(imp.source, kind=imp.kind)), ("small", "dim"),
+                              wrap=True, chars=40))
             text.set_hexpand(True)
             c.append(hbox(12, text, self.move))
         if imp.kind == "appimage":
@@ -201,7 +203,7 @@ def _save(win, imp, spec, make_exec, options, icon_preview):
         notes = []
         if moving:
             old = imp.source
-            new = importers.move(old)
+            new = importers.move(old, kind=imp.kind)
             spec.program = spec.program.replace(old, new)
             if spec.workdir == old or spec.workdir.startswith(old + os.sep):
                 spec.workdir = new + spec.workdir[len(old):]

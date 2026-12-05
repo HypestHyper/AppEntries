@@ -131,6 +131,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._build_body()
         self._build_actions()
         self._apply_window_controls()
+        importers.set_appimage_dir(settings.get("appimage-folder"))
         settings.connect(self._on_setting)
         self.connect("close-request", self._save_size)
         self.connect("close-request", self._close_with_drafts)
@@ -349,8 +350,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.found_btn.set_child(hbox(8, icon("auto_awesome"), self.found_label, icon("expand_more")))
         self.found_btn.add_css_class("tonal")
         self.found_btn.add_css_class("found-line")
-        self.found_btn.set_tooltip_text(_("Found in ~/Applications, ~/AppImages, ~/Games and ~/Downloads. Nothing is "
-                                          "changed until you add one."))
+        self._found_tip()
         self.found_btn.set_create_popup_func(self._found_popup)
         self.found_btn.set_visible(False)
         self.list_area = vbox(10, self.toolbar, self.hint, self.found_btn, overlay)
@@ -597,6 +597,11 @@ class MainWindow(Gtk.ApplicationWindow):
         GLib.idle_add(lambda: (self.settings.set("source", key), False)[1])
 
     def _on_setting(self, key):
+        if key == "appimage-folder":
+            importers.set_appimage_dir(self.settings.get(key))
+            self._found_tip()
+            self.queue_rescan(0)
+            return
         if key == "filter":
             v = self.settings.get("filter")
             if v in LEGACY_FILTERS:
@@ -1426,6 +1431,14 @@ class MainWindow(Gtk.ApplicationWindow):
             if it is not None:
                 it.emit("changed")
         self._update_split()
+
+    def _found_tip(self):
+        home = os.path.expanduser("~")
+        mine = importers.appimage_dir()
+        places = ([mine.replace(home, "~", 1)] if mine != importers.applications_dir() else []) + [
+            "~/Applications", "~/AppImages", "~/Games", "~/Downloads"]
+        self.found_btn.set_tooltip_text(_("Found in {places}. Nothing is changed until you add one.").format(
+            places=", ".join(dict.fromkeys(places))))
 
     def _update_found(self):
         n = len(self.unlaunched)

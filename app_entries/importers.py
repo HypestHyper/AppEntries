@@ -58,6 +58,26 @@ def applications_dir(env=None) -> str:
     return os.path.join(home(env), "Applications")
 
 
+# The folder you keep AppImages in (Settings → AppImages), or "" for the default.
+_appimage_dir = ""
+
+
+def set_appimage_dir(path: str) -> None:
+    global _appimage_dir
+    _appimage_dir = os.path.expanduser(path.strip()) if path else ""
+
+
+def appimage_dir(env=None) -> str:
+    """Where AppImages go: the folder you chose, or ~/Applications."""
+    return _appimage_dir or applications_dir(env)
+
+
+def folder_for(kind: str, env=None) -> str:
+    """Where Move puts this kind of app: AppImages in your AppImage folder,
+    app folders in ~/Applications."""
+    return appimage_dir(env) if kind == "appimage" else applications_dir(env)
+
+
 def _pretty(name: str) -> str:
     """A display name from a file name: "Obsidian-1.7.7-x86_64.AppImage" -> "Obsidian"."""
     base = os.path.basename(name.rstrip("/"))
@@ -490,9 +510,9 @@ def detect(path: str) -> str:
     return ""
 
 
-def moved_path(source: str, env=None) -> str:
-    """Where Move to Applications puts it, without overwriting anything."""
-    target = os.path.join(applications_dir(env), os.path.basename(source.rstrip("/")))
+def moved_path(source: str, env=None, kind: str = "") -> str:
+    """Where Move puts it, without overwriting anything."""
+    target = os.path.join(folder_for(kind, env), os.path.basename(source.rstrip("/")))
     base, n = target, 2
     while os.path.exists(target) and os.path.realpath(target) != os.path.realpath(source):
         stem, ext = os.path.splitext(base)
@@ -500,16 +520,17 @@ def moved_path(source: str, env=None) -> str:
     return target
 
 
-def in_applications(source: str, env=None) -> bool:
-    return os.path.realpath(os.path.dirname(source.rstrip("/"))) == os.path.realpath(applications_dir(env))
+def in_applications(source: str, env=None, kind: str = "") -> bool:
+    return os.path.realpath(os.path.dirname(source.rstrip("/"))) == os.path.realpath(folder_for(kind, env))
 
 
-def move(source: str, env=None) -> str:
-    """Move the file or folder into ~/Applications; returns where it went."""
-    target = moved_path(source, env)
+def move(source: str, env=None, kind: str = "") -> str:
+    """Move the file or folder into its folder (your AppImage folder or
+    ~/Applications); returns where it went."""
+    target = moved_path(source, env, kind)
     if os.path.realpath(target) == os.path.realpath(source):
         return source
-    os.makedirs(applications_dir(env), exist_ok=True)
+    os.makedirs(folder_for(kind, env), exist_ok=True)
     shutil.move(source, target)
     return target
 
@@ -619,8 +640,12 @@ def find_without_launcher(apps, env=None) -> list[tuple[str, str]]:
     usual places that no launcher starts yet. Only looks; changes nothing."""
     out = []
     started = None
-    for rel in APP_FOLDERS:
-        d = os.path.join(home(env), rel)
+    folders = [os.path.join(home(env), rel) for rel in APP_FOLDERS]
+    if _appimage_dir and os.path.realpath(_appimage_dir) not in {os.path.realpath(f) for f in folders}:
+        folders.insert(0, _appimage_dir)
+    downloads = os.path.join(home(env), "Downloads")
+    for d in folders:
+        rel = "Downloads" if d == downloads else d
         try:
             names = sorted(os.listdir(d))
         except OSError:

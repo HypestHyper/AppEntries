@@ -207,3 +207,30 @@ def test_a_launcher_that_reaches_the_file_another_way_counts(tmp_path):
                             exec=f"{apps_dir}/Game2/start.sh")], env)
     assert im.has_entry(str(apps_dir / "Game"), [de.App(id="g.desktop", name="G",
                         exec=f"'{apps_dir}/Game/start.sh'")], env)
+
+
+def test_your_own_appimage_folder(tmp_path):
+    """AppImages move to the folder you chose (app folders still go to
+    ~/Applications), and it's searched for AppImages without a launcher."""
+    env = {"HOME": str(tmp_path)}
+    mine = tmp_path / "Apps" / "AppImages"
+    mine.mkdir(parents=True)
+    (mine / "Tool.AppImage").write_bytes(b"\x7fELF\x02\x01\x01\x00AI\x02")
+    downloaded = tmp_path / "Downloads" / "Other.AppImage"
+    downloaded.parent.mkdir()
+    downloaded.write_bytes(b"\x7fELF\x02\x01\x01\x00AI\x02")
+    try:
+        assert im.appimage_dir(env) == str(tmp_path / "Applications")         # the default
+        im.set_appimage_dir(str(mine))
+        assert im.appimage_dir(env) == str(mine)
+        assert im.moved_path(str(downloaded), env, kind="appimage") == str(mine / "Other.AppImage")
+        assert im.moved_path(str(tmp_path / "Downloads" / "Game"), env, kind="folder") == \
+            str(tmp_path / "Applications" / "Game")
+        assert im.in_applications(str(mine / "Tool.AppImage"), env, kind="appimage")
+        found = [p for p, _k in im.find_without_launcher([], env)]
+        assert str(mine / "Tool.AppImage") in found and str(downloaded) in found
+        assert im.move(str(downloaded), env, kind="appimage") == str(mine / "Other.AppImage")
+        im.set_appimage_dir("~/Apps/AppImages")
+        assert im.appimage_dir(env) == os.path.expanduser("~/Apps/AppImages")
+    finally:
+        im.set_appimage_dir("")

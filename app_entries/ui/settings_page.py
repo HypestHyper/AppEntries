@@ -173,6 +173,26 @@ class SettingsPage(Gtk.ScrolledWindow):
         c.append(hbox(10, path, button(_("Open folder"), "folder_open", "tonal", self._open_folder, small=True)))
         page.append(c)
 
+        # AppImages
+        page.append(section(_("AppImages"),
+                            _("AppImages are single files you keep wherever you like. App Entries moves new ones "
+                              "into this folder when it makes their launcher, downloads them here from GitHub, and "
+                              "looks here for ones without a launcher.")))
+        c = card()
+        self._appimage_path = label("", ("mono", "dim"), ellipsize=True)
+        self._appimage_path.set_hexpand(True)
+        self._appimage_path.set_selectable(True)
+        self._appimage_default = button(_("Use the default"), "restart_alt", "text", small=True,
+                                        tooltip=_("Go back to ~/Applications, the folder most AppImage tools use"),
+                                        cb=lambda *_: self.settings.set("appimage-folder", ""))
+        c.append(hbox(10, self._appimage_path,
+                      button(_("Choose…"), "folder_open", "tonal", small=True, cb=self._choose_appimage_folder),
+                      self._appimage_default))
+        self._appimage_note = label("", ("small", "faint"), wrap=True, chars=60)
+        c.append(self._appimage_note)
+        page.append(c)
+        self._sync_appimage_folder()
+
         # Export and import
         page.append(section(_("Your changes"),
                             _("Move what you've done in App Entries to another computer, or keep a backup "
@@ -203,6 +223,33 @@ class SettingsPage(Gtk.ScrolledWindow):
         self.set_child(Clamp(page, 760))
         settings.connect(self._on_setting)
         self._sync_accent()
+
+    # -- AppImage folder -----------------------------------------------------
+
+    def _sync_appimage_folder(self):
+        from .. import importers
+        chosen = self.settings.get("appimage-folder")
+        home = os.path.expanduser("~")
+        folder = os.path.expanduser(chosen) if chosen else importers.applications_dir()
+        shown = folder.replace(home, "~", 1) if folder.startswith(home + os.sep) else folder
+        set_text(self._appimage_path, shown)
+        self._appimage_default.set_visible(bool(chosen))
+        set_text(self._appimage_note, (_("Your own folder. AppImages already in other folders stay where they are.")
+                                       if chosen else
+                                       _("The default, ~/Applications. If you already keep AppImages somewhere, "
+                                         "choose that folder.")))
+
+    def _choose_appimage_folder(self, *_a):
+        from .. import importers
+        from .dialogs import choose_file
+
+        def chosen(path):
+            if path:
+                home = os.path.expanduser("~")
+                self.settings.set("appimage-folder", "~" + path[len(home):] if path.startswith(home + os.sep)
+                                  else path)
+        choose_file(self.get_root(), _("Choose your AppImage folder"), chosen, folder=True,
+                    start=importers.appimage_dir())
 
     # -- accent and palette ---------------------------------------------------
 
@@ -259,6 +306,8 @@ class SettingsPage(Gtk.ScrolledWindow):
             self._nd.set_value(self.settings.get("show-no-display"))
         elif key in ("accent", "palette"):
             self._sync_accent()
+        elif key == "appimage-folder":
+            self._sync_appimage_folder()
 
     @staticmethod
     def _open(uri):
