@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- **Choose your AppImage folder.** Settings → AppImages: point App Entries at the folder you keep your AppImages
+  in, or use the default (`~/Applications`). AppImages there are found for Issues, "Move it to your AppImage
+  folder" moves them there, and AppImages downloaded from GitHub are saved there.
+- **Update dots for Snaps.** Snaps with a newer version waiting get a dot like Flatpaks, and their page has an
+  Update in terminal button. The dot goes once the Snap is updated, wherever you update it. Like every app
+  check, this runs once a day when App Entries starts, never in the background while it's open.
+- **Launch fixes as switches.** An app's page can start it with Wayland or X11, or in dark style, without
+  typing environment variables. The switches and the variables box stay in step, and anything you've typed
+  yourself is kept.
+- **Data left by apps that are gone.** Issues lists settings and data folders of apps that are no longer
+  installed (Flatpaks' `~/.var/app`, Snaps' `~/snap`, and app folders in `~/.config`, `~/.local/share`,
+  `~/.local/state` and `~/.cache`), with their size. Move them to the Trash one at a time or all together;
+  Undo puts them back.
+- **Working folder.** Set the folder an app starts in, typed or chosen. `~` is saved as the full path, since
+  launchers don't expand it there.
+- **Your own quick actions.** Add commands to an app's right-click menu in launchers and docks, with a name, a
+  command and an on/off switch. The app's own quick actions can be turned off as before. Yours are marked so
+  App Entries knows which it may change or remove.
+
 ## 1.3.3 — 2026-11-28
 
 - **No more "Unsaved changes" on apps you haven't touched.** Some apps (Wireshark, Volume Control, Nautilus,

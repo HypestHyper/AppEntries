@@ -226,3 +226,36 @@ def test_launch_fixes_are_environment_variables():
     dark = ed.with_dark(env, True)
     assert ed.dark_on(dark) and ed.with_dark(dark, False) == ["FOO=1"]
     assert not ed.dark_on(["GTK_THEME=Adwaita:dark"])
+
+
+def test_working_folder_and_your_own_quick_actions(xdg):
+    xdg.write(xdg.sys_b, "files.desktop", FULL)
+    app = only(xdg)
+    f = ed.read_fields(app, xdg.env)
+    assert f.workdir == "" and not f.actions[0].mine
+    new = ed.copy_fields(f, workdir="~/Games/Thing")
+    aid = ed.new_action_id("Open Downloads", {a.id for a in new.actions})
+    new.actions.append(ed.Action(aid, "Open Downloads", True, "nautilus ~/Downloads", mine=True))
+    ov.apply(ed.plan_edit(app, new, xdg.env))
+    d = group(xdg.user / "files.desktop")
+    assert d["Path"] == xdg.env["HOME"] + "/Games/Thing" and d["Actions"] == f"new-window;{aid};"
+    app = only(xdg)
+    again = ed.read_fields(app, xdg.env)
+    mine = again.actions[1]
+    assert (mine.id, mine.name, mine.command, mine.mine) == (aid, "Open Downloads", "nautilus ~/Downloads", True)
+    assert ed.plan_edit(app, again, xdg.env) is None                    # read back, nothing changed
+    # Renamed, then removed: its group goes too; the app's own action stays.
+    again.actions[1].name = "Downloads"
+    ov.apply(ed.plan_edit(app, again, xdg.env))
+    app = only(xdg)
+    later = ed.read_fields(app, xdg.env)
+    assert later.actions[1].name == "Downloads"
+    later.actions = later.actions[:1]
+    later.workdir = ""
+    ov.apply(ed.plan_edit(app, later, xdg.env))
+    text = (xdg.user / "files.desktop").read_text()
+    assert f"Desktop Action {aid}" not in text and "[Desktop Action new-window]" in text and "Path=" not in text
+    assert "\n\n\n" not in text
+    bad = ed.copy_fields(later)
+    bad.actions.append(ed.Action("x", "", True, "", mine=True))
+    assert ed.validate(bad)

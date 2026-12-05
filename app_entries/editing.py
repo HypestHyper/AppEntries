@@ -158,6 +158,20 @@ class Action:
     id: str
     name: str
     enabled: bool
+    command: str = ""
+    mine: bool = False          # added with App Entries: its name and command can be changed
+
+
+ADDED_KEY = "X-AppEntries-Added"
+
+
+def new_action_id(name: str, taken) -> str:
+    """An ID for a quick action you add, from its name, not one of `taken`."""
+    base = "app-entries-" + (re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "action")
+    aid, n = base, 2
+    while aid in taken:
+        aid, n = f"{base}-{n}", n + 1
+    return aid
 
 
 @dataclass
@@ -176,6 +190,7 @@ class Fields:
     show_in: str = "all"                                 # all, only or except
     desktops: list[str] = field(default_factory=list)
     actions: list[Action] = field(default_factory=list)
+    workdir: str = ""                                    # Path: the folder it starts in
     hidden: bool = False                                 # kept out of launcher menus
 
 
@@ -251,8 +266,10 @@ def read_fields(app: de.App, env=None) -> Fields:
     for group in df.groups():
         if group.startswith("Desktop Action "):
             aid = group[len("Desktop Action "):]
-            name = de.localized(df.group_dict(group), "Name", locales) or aid
-            actions.append(Action(aid, name, aid in enabled))
+            g = df.group_dict(group)
+            name = de.localized(g, "Name", locales) or aid
+            actions.append(Action(aid, name, aid in enabled, de.unescape(g.get("Exec", "")),
+                                  is_true(g.get(ADDED_KEY))))
     return Fields(
         name=de.localized(d, "Name", locales),
         generic_name=de.localized(d, "GenericName", locales),
@@ -268,6 +285,7 @@ def read_fields(app: de.App, env=None) -> Fields:
         show_in="only" if only else "except" if never else "all",
         desktops=only or never,
         actions=actions,
+        workdir=de.unescape(d.get("Path", "")),
         hidden=app.hidden,
     )
 
@@ -286,6 +304,10 @@ def validate(fields: Fields) -> list[str]:
     bad = [e for e in fields.env if e.strip() and not _ENV_NAME.match(e.strip())]
     if bad:
         problems.append("Environment variables need the form NAME=value: {}".format(", ".join(bad)))
+    for a in fields.actions:
+        if a.mine and not (a.name.strip() and a.command.strip()):
+            problems.append("Each quick action you add needs a name and a command.")
+            break
     if fields.show_in != "all" and not fields.desktops:
         problems.append("Pick at least one desktop, or choose “Every desktop”.")
     return problems
@@ -403,9 +425,42 @@ def plan_edit(app: de.App, new: Fields, env=None) -> Optional[Change]:
             _set_list(df, "OnlyShowIn", new.desktops)
         elif new.show_in == "except":
             _set_list(df, "NotShowIn", new.desktops)
-    if [(a.id, a.enabled) for a in new.actions] != [(a.id, a.enabled) for a in old.actions]:
+    if new.workdir.strip() != old.workdir.strip():
         changed = True
-        _set_list(df, "Actions", [a.id for a in new.actions if a.enabled])
+        if new.workdir.strip():
+            # Launchers don't expand ~ or $HOME here: the full path is written.
+            home = (env or os.environ).get("HOME") or os.path.expanduser("~")
+            folder = re.sub(r"^(~|\$HOME|\$\{HOME\})(?=/|$)", lambda _m: home, new.workdir.strip())
+            df.set("Path", escape(folder))
+        else:
+            df.remove("Path")
+    def shape(actions):
+        return [(a.id, a.enabled, a.mine, a.name.strip() if a.mine else "", a.command.strip() if a.mine else "")
+                for a in actions]
+    if shape(new.actions) != shape(old.actions):
+        changed = True
+        # Quick actions you added: written, rewritten or removed. The app's own are only turned on or off.
+        keep = {a.id for a in new.actions}
+        for a in old.actions:
+            if a.mine and a.id not in keep:
+                df.remove_group("Desktop Action " + a.id)
+        # A new one gets an ID from its name, like app-entries-new-private-window.
+        had = {a.id for a in old.actions}
+        ids = {}
+        taken = set(had)
+        for a in new.actions:
+            aid = a.id
+            if a.mine and aid not in had:
+                aid = new_action_id(a.name, taken)
+            taken.add(aid)
+            ids[id(a)] = aid
+        for a in new.actions:
+            if a.mine:
+                group = "Desktop Action " + ids[id(a)]
+                df.set("Name", escape(a.name.strip()), group)
+                df.set("Exec", escape(a.command.strip()), group)
+                df.set(ADDED_KEY, "true", group)
+        _set_list(df, "Actions", [ids[id(a)] for a in new.actions if a.enabled])
 
     if new.hidden != old.hidden:
         changed = True
@@ -439,5 +494,5 @@ def copy_fields(fields: Fields, **changes) -> Fields:
     """A changed copy (lists copied too), for the editor and tests."""
     f = replace(fields, **changes)
     f.keywords, f.env, f.categories, f.desktops = list(f.keywords), list(f.env), list(f.categories), list(f.desktops)
-    f.actions = [Action(a.id, a.name, a.enabled) for a in f.actions]
+    f.actions = [Action(a.id, a.name, a.enabled, a.command, a.mine) for a in f.actions]
     return f

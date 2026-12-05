@@ -111,6 +111,11 @@ class EditForm(Gtk.Box):
                                         "files or links you open it with."), self.command))
         self.command_warning = label("", ("small", "warn-text"), wrap=True, chars=60)
         c.append(self.command_warning)
+        self.workdir = _entry(f.workdir, _("The usual one"), mono=True)
+        choose_dir = button(_("Choose…"), "folder_open", "tonal", small=True, cb=self._choose_workdir)
+        c.append(_field(_("Working folder"), _("The folder it starts in. Some games, scripts and Windows programs "
+                                               "only work when started from their own folder."),
+                        hbox(10, self.workdir, choose_dir)))
         self.env = Gtk.TextView(accepts_tab=False, wrap_mode=Gtk.WrapMode.CHAR, top_margin=8, bottom_margin=8,
                                 left_margin=10, right_margin=10)
         self.env.add_css_class("mono")
@@ -165,20 +170,28 @@ class EditForm(Gtk.Box):
                         .format(desktop=here), vbox(10, self.show_in, desks)))
         page.append(c)
 
-        # Quick actions
+        # Quick actions: the app's own can be turned off; ones you add can be changed.
         self.action_switches = []
-        if f.actions:
-            page.append(section(_("Quick actions"), _("Extra commands in the app's right-click menu in some "
-                                                      "launchers and docks. Turn one off to leave it out.")))
-            c = card()
-            for a in f.actions:
-                sw = Toggle(a.enabled, lambda _v: self._changed())
-                sw.update_property([Gtk.AccessibleProperty.LABEL], [a.name])
-                row = hbox(12, label(a.name, ("body",)), sw)
-                row.get_first_child().set_hexpand(True)
-                c.append(row)
-                self.action_switches.append((a, sw))
-            page.append(c)
+        self.own_actions = []       # (Action, name entry, command entry, switch, row)
+        page.append(section(_("Quick actions"), _("Extra commands in the app's right-click menu in some launchers "
+                                                  "and docks. Turn one off to leave it out, or add your own.")))
+        c = card()
+        self.actions_card = c
+        for a in f.actions:
+            if a.mine:
+                self._add_own_action(a)
+                continue
+            sw = Toggle(a.enabled, lambda _v: self._changed())
+            sw.update_property([Gtk.AccessibleProperty.LABEL], [a.name])
+            row = hbox(12, label(a.name, ("body",)), sw)
+            row.get_first_child().set_hexpand(True)
+            c.append(row)
+            self.action_switches.append((a, sw))
+        self.add_action_btn = button(_("Add a quick action"), "add", "tonal", small=True,
+                                     cb=lambda *_: (self._add_own_action(None), self._changed()))
+        self.add_action_btn.set_halign(Gtk.Align.START)
+        c.append(self.add_action_btn)
+        page.append(c)
 
         # The file itself, folded away: the fields above are the friendly way.
         self.code = EntryView(_("Each line is a key and its value. The fields above are a friendlier way to "
@@ -203,7 +216,8 @@ class EditForm(Gtk.Box):
                           _("Saving changes {path}. You can undo it right after.").format(path=where),
                           ("small", "faint"), wrap=True, chars=60))
 
-        for e in (self.name, self.generic, self.comment, self.keywords, self.icon, self.command, self.wm_class):
+        for e in (self.name, self.generic, self.comment, self.keywords, self.icon, self.command, self.wm_class,
+                  self.workdir):
             e.connect("changed", lambda *_: self._changed())
         self.env.get_buffer().connect("changed", lambda *_: self._env_typed())
         for b in self.desk_buttons.values():
@@ -243,10 +257,54 @@ class EditForm(Gtk.Box):
             self.dark.set_value(editing.dark_on(lines))
         self._changed()
 
+    def _choose_workdir(self, *_a):
+        from .dialogs import choose_file
+
+        def chosen(path):
+            if path:
+                self.workdir.set_text(path)
+        start = self.workdir.get_text().strip()
+        choose_file(self.get_root(), _("Choose the folder it starts in"), chosen, folder=True,
+                    start=os.path.expanduser(start) if start else None)
+
+    def _add_own_action(self, a):
+        """A quick action you added (or a new, empty one): its name, command,
+        an on/off switch and Remove."""
+        if a is None:
+            taken = {x.id for x, _s in self.action_switches} | {x.id for x, *_r in self.own_actions}
+            a = editing.Action(editing.new_action_id(_("action"), taken), "", True, "", True)
+        name = _entry(a.name, _("Name, like New private window"))
+        cmd = _entry(a.command, _("Command, like firefox --private-window"), mono=True)
+        sw = Toggle(a.enabled, lambda _v: self._changed())
+        sw.update_property([Gtk.AccessibleProperty.LABEL], [_("Show this quick action")])
+        row = vbox(6, hbox(10, name, sw), cmd)
+        row.add_css_class("card-inner")
+        entry = (a, name, cmd, sw, row)
+
+        def remove(*_x):
+            self.own_actions.remove(entry)
+            self.actions_card.remove(row)
+            self._changed()
+        rm = button(_("Remove"), "delete", "text", small=True, cb=remove)
+        rm.set_halign(Gtk.Align.START)
+        row.append(rm)
+        for e in (name, cmd):
+            e.connect("changed", lambda *_x: self._changed())
+        self.own_actions.append(entry)
+        before = getattr(self, "add_action_btn", None)
+        if before is not None and before.get_parent() is self.actions_card:
+            self.actions_card.insert_child_after(row, before.get_prev_sibling())
+        else:
+            self.actions_card.append(row)
+        if a.name == "":
+            name.grab_focus()
+
     def fields(self):
         buf = self.env.get_buffer()
         env_text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
-        actions = [editing.Action(a.id, a.name, sw.get_active()) for a, sw in self.action_switches]
+        actions = [editing.Action(a.id, a.name, sw.get_active(), a.command, False) for a, sw in self.action_switches]
+        actions += [editing.Action(a.id, name.get_text(), sw.get_active(), cmd.get_text(), True)
+                    for a, name, cmd, sw, _row in self.own_actions]
         return editing.Fields(
             name=self.name.get_text(),
             generic_name=self.generic.get_text(),
@@ -262,6 +320,7 @@ class EditForm(Gtk.Box):
             show_in=self.show_in.active() or "all",
             desktops=[k for k, b in self.desk_buttons.items() if b.get_active()],
             actions=actions,
+            workdir=self.workdir.get_text().strip(),
             hidden=self.app.hidden,
         )
 

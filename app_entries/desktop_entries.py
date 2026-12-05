@@ -117,6 +117,19 @@ class DesktopFile:
         return removed
 
 
+    def remove_group(self, group: str) -> bool:
+        span = self._group_span(group)
+        if span is None:
+            return False
+        start, end = span
+        del self.lines[start:end]
+        while start > 0 and start <= len(self.lines) and not self.lines[start - 1].strip() and \
+                (start == len(self.lines) or not self.lines[start].strip()):
+            del self.lines[start - 1]
+            start -= 1
+        return True
+
+
 def unescape(value: str) -> str:
     out, i = [], 0
     table = {"s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}
