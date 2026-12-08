@@ -61,6 +61,13 @@
     <binary>io.github.HypestHyper.AppEntries</binary>
   </provides>
   <releases>
+    <release version="1.3.5" date="2026-12-08">
+      <description>
+        <ul>
+          <li>Fixed the app list jumping back while scrolling, after uninstalling an app you had edited</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.4" date="2026-12-05">
       <description>
         <ul>

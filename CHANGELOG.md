@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.5 — 2026-12-08
+
+- **Fixed: the app list jumping back while you scroll.** After uninstalling an app whose launcher you had edited,
+  App Entries kept rescanning without end.
+
 ## 1.3.4 — 2026-12-05
 
 - **Choose your AppImage folder.** Settings → AppImages: point App Entries at the folder you keep your AppImages
