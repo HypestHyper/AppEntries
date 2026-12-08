@@ -1606,7 +1606,8 @@ class MainWindow(Gtk.ApplicationWindow):
         if item is not None:
             self._on_toggle(item, hidden)
 
-    def _run_changes(self, plan, message, failed_title, after=None, allow_empty=False, done_anyway=None):
+    def _run_changes(self, plan, message, failed_title, after=None, allow_empty=False, done_anyway=None,
+                     quiet_if_empty=False):
         """Plan (in the background), apply all-or-nothing, record it in the
         history and offer Undo. `after(changes)` runs once they're applied and
         returns anything it moved to the Trash, so Undo can put it back."""
@@ -1615,7 +1616,9 @@ class MainWindow(Gtk.ApplicationWindow):
             return overrides.apply_all(changes)
 
         def done(result):
-            self.queue_rescan(0)
+            # An automatic change with nothing to do must not rescan: the rescan would ask for it again, forever.
+            if not (quiet_if_empty and result == []):
+                self.queue_rescan(0)
             if done_anyway is not None:
                 done_anyway()
             if isinstance(result, overrides.OverrideError):
@@ -1754,7 +1757,8 @@ class MainWindow(Gtk.ApplicationWindow):
         def finished():
             self._auto_busy = False
 
-        self._run_changes(plan, message, _("Couldn't update your edited copies"), done_anyway=finished)
+        self._run_changes(plan, message, _("Couldn't update your edited copies"), done_anyway=finished,
+                          quiet_if_empty=True)
 
     def _fix(self, kind, targets):
         n_ = ngettext
