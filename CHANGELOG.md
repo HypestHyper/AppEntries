@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.6 — 2026-12-29
+
+- **Fixed: entries whose game or app is gone weren't noticed.** An entry started through Flatpak, Steam, Heroic,
+  Lutris, Bottles or Wine looked fine as long as that launcher was installed. App Entries now checks that what it
+  starts is still there too, and lists it in Issues → Missing programs if it isn't. When it can't tell, it
+  doesn't list it. A game on a drive that isn't plugged in can show as missing until the drive is back.
+- **Delete dead launchers from Issues.** Missing programs has a delete button for every launcher in your own
+  applications folder, not only the ones you made yourself. It asks first, and you can undo it.
+- **Bottles in a folder of your own.** An app's page finds its bottle when you've moved Bottles' folder.
+
 ## 1.3.5 — 2026-12-08
 
 - **Fixed: the app list jumping back while you scroll.** After uninstalling an app whose launcher you had edited,
