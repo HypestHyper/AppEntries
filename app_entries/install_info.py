@@ -1069,59 +1069,156 @@ def _json(path: str):
         return None
 
 
+def _text(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def bottle_folder(home: str, name: str) -> Optional[str]:
+    """A bottle's folder, "" if there's no such bottle, or None if that can't
+    be told (its drive isn't there, say)."""
+    bases, unsure = [], not name
+    for data in (os.path.join(home, ".local/share/bottles"),
+                 os.path.join(home, ".var/app/com.usebottles.bottles/data/bottles")):
+        bases.append(os.path.join(data, "bottles"))
+        m = re.search(r"^custom_bottles_path: *(.+)$", _text(os.path.join(data, "data.yml")), re.MULTILINE)
+        custom = m.group(1).strip(" '\"") if m else ""
+        if os.path.isabs(custom):
+            bases.append(custom)
+            unsure = unsure or not os.path.isdir(custom)
+    bases = [b for b in bases if os.path.isdir(b)]
+    for base in bases:
+        for sub in sorted(os.listdir(base)):
+            folder = os.path.join(base, sub)
+            m = re.search(r"^Name: *(.+)$", _text(os.path.join(folder, "bottle.yml")), re.MULTILINE)
+            if name and os.path.isdir(folder) and name in (sub, m.group(1).strip(" '\"") if m else ""):
+                return folder
+            # A bottle kept somewhere else, which this only points to.
+            unsure = unsure or os.path.exists(os.path.join(folder, "placeholder.yml"))
+    return None if unsure or not bases else ""
+
+
+def bottle_programs(folder: str) -> Optional[dict[str, str]]:
+    """{name: path} of the programs a bottle lists, or None if it can't be read."""
+    text = _text(os.path.join(folder, "bottle.yml"))
+    if "External_Programs:" not in text:
+        return None
+    m = re.search(r"^External_Programs:\n((?: +.*\n?)+)", text, re.MULTILINE)
+    if not m:
+        return {}
+    # shortcut: reads only the YAML Bottles writes, use a YAML parser if more of the file is needed.
+    body = re.sub(r"\n +(?! |['\"]?[\w-]+['\"]?:(?:\s|$)|- )", " ", m.group(1))   # join wrapped lines
+    indent = len(body) - len(body.lstrip(" "))
+    found: dict[str, str] = {}
+    for block in re.split(rf"^ {{{indent}}}(?! )", body, flags=re.MULTILINE):
+        got = {}
+        for key, value in re.findall(r"^ +(name|path): (.*)$", block, re.MULTILINE):
+            value = value.strip()
+            got[key] = value[1:-1].replace("''", "'") if value.startswith("'") else value
+        if "name" in got:
+            found.setdefault(got["name"].strip('"'), got.get("path", ""))
+    return found
+
+
 def _heroic_dirs(home: str) -> list[str]:
     return [os.path.join(home, ".config", "heroic"),
             os.path.join(home, ".var", "app", "com.heroicgameslauncher.hgl", "config", "heroic")]
 
 
-def _heroic_game(home: str, app_name: str, runner: str) -> dict:
-    """What Heroic's own records say about one game: path, version."""
+def heroic_target(address: str) -> tuple[str, str]:
+    """(app name, runner) from heroic://launch?appName=…&runner=… or the older
+    heroic://launch/runner/name."""
+    from urllib.parse import parse_qs, urlparse
+    url = urlparse(address)
+    parts = [p for p in url.path.split("/") if p]
+    if parts:
+        return parts[-1], parts[-2] if len(parts) > 1 else ""
+    q = parse_qs(url.query)
+    return (q.get("appName") or [""])[0], (q.get("runner") or [""])[0]
+
+
+def _heroic_game(home: str, app_name: str, runner: str) -> Optional[dict]:
+    """What Heroic's own records say about one game: path, version. {} if it
+    isn't installed, None if there are no records to tell."""
+    known = False
     for base in _heroic_dirs(home):
         if runner == "legendary":
             for p in (os.path.join(base, "legendaryConfig", "legendary", "installed.json"),
                       os.path.join(os.path.dirname(base), "legendary", "installed.json")):
-                data = _json(p) or {}
+                data = _json(p)
+                known = known or data is not None
                 g = data.get(app_name) if isinstance(data, dict) else None
                 if g:
                     return {"path": g.get("install_path", ""), "version": g.get("version", ""),
                             "title": g.get("title", "")}
+            # Epic games another store installs (EA, say): [[name, platform]].
+            other = _json(os.path.join(base, "legendaryConfig", "legendary", "third-party-installed.json"))
+            if any(isinstance(g, list) and g[:1] == [app_name] for g in other or []):
+                return {"path": "", "version": ""}
         elif runner == "gog":
-            data = _json(os.path.join(base, "gog_store", "installed.json")) or {}
+            data = _json(os.path.join(base, "gog_store", "installed.json"))
+            known = known or data is not None
             for g in data.get("installed", []) if isinstance(data, dict) else []:
                 if g.get("appName") == app_name:
                     return {"path": g.get("install_path", ""), "version": g.get("version", "")}
         elif runner == "nile":
-            data = _json(os.path.join(base, "nile_config", "nile", "installed.json")) or []
+            data = _json(os.path.join(base, "nile_config", "nile", "installed.json"))
+            known = known or data is not None
             for g in data if isinstance(data, list) else []:
                 if g.get("id") == app_name:
                     return {"path": g.get("path", ""), "version": g.get("version", "")}
         elif runner == "sideload":
-            data = _json(os.path.join(base, "sideload_apps", "library.json")) or {}
+            data = _json(os.path.join(base, "sideload_apps", "library.json"))
+            known = known or data is not None
             for g in data.get("games", []) if isinstance(data, dict) else []:
                 if g.get("app_name") == app_name:
                     return {"path": os.path.dirname(g.get("install", {}).get("executable", "")), "version": ""}
-    return {}
+    return {} if known else None
 
 
-def _lutris_game(home: str, game_id: str) -> dict:
+def lutris_target(address: str) -> str:
+    """The game ID or name in lutris:rungameid/12 or lutris:rungame/name
+    (a launch configuration may follow)."""
+    m = re.search(r"rungame(?:id)?/([^/\s]+)", address)
+    return m.group(1) if m else ""
+
+
+def _lutris_game(home: str, game_id: str) -> Optional[dict]:
+    """What Lutris' database says about one game. {} if it isn't there, None
+    if there's no database to tell. Lutris keeps games it uninstalled, `gone`."""
     import sqlite3
-    for db in (os.path.join(home, ".local", "share", "lutris", "pga.db"),
-               os.path.join(home, ".var", "app", "net.lutris.Lutris", "data", "lutris", "pga.db")):
+    found = None
+    for db, cache in ((os.path.join(home, ".local", "share", "lutris", "pga.db"),
+                       os.path.join(home, ".cache", "lutris")),
+                      (os.path.join(home, ".var", "app", "net.lutris.Lutris", "data", "lutris", "pga.db"),
+                       os.path.join(home, ".var", "app", "net.lutris.Lutris", "cache", "lutris"))):
         if not os.path.isfile(db):
             continue
         try:
             con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)
+            con.row_factory = sqlite3.Row
             try:
                 col = "id" if game_id.isdigit() else "slug"
-                row = con.execute(f"SELECT directory, installed_at, runner, platform FROM games WHERE {col} = ?",
-                                  (int(game_id) if game_id.isdigit() else game_id,)).fetchone()
+                rows = con.execute(f"SELECT * FROM games WHERE {col} = ? ORDER BY installed DESC",
+                                   (int(game_id) if game_id.isdigit() else game_id,)).fetchall()
             finally:
                 con.close()
         except sqlite3.Error:
             continue
-        if row:
-            return {"path": row[0] or "", "installed": row[1] or 0, "runner": row[2] or "", "platform": row[3] or ""}
-    return {}
+        found = found or {}
+        if rows and (not found or rows[0]["installed"]):
+            row = rows[0]
+            # Where Lutris itself looks to tell whether a game's files are there.
+            paths = _json(os.path.join(cache, "game-paths.json"))
+            found = {"path": row["directory"] or "", "installed": row["installed_at"] or 0,
+                     "runner": row["runner"] or "", "platform": row["platform"] or "", "gone": not row["installed"],
+                     "target": (paths.get(str(row["id"])) or "") if isinstance(paths, dict) else ""}
+            if row["installed"]:
+                break
+    return found
 
 
 def _game_launcher(app, sysm) -> Optional[Details]:
@@ -1133,17 +1230,13 @@ def _game_launcher(app, sysm) -> Optional[Details]:
     d = Details(kind="managed", manager=name, note="managed", scope="user")
     info = {}
     if key == "heroic":
-        from urllib.parse import parse_qs, urlparse
-        q = parse_qs(urlparse(arg).query) if "?" in arg else {}
-        app_name = (q.get("appName") or [""])[0]
-        runner = (q.get("runner") or [""])[0]
+        app_name, runner = heroic_target(arg)
         d.package, d.store = app_name, HEROIC_STORES.get(runner, runner)
-        info = _heroic_game(sysm.home, app_name, runner) if app_name else {}
+        info = _heroic_game(sysm.home, app_name, runner) or {}
     elif key == "lutris":
-        m = re.search(r"rungame(?:id)?/(\S+)", arg)
-        if m:
-            d.package = m.group(1)
-            info = _lutris_game(sysm.home, d.package)
+        d.package = lutris_target(arg)
+        if d.package:
+            info = _lutris_game(sysm.home, d.package) or {}
             if info.get("installed"):
                 d.date, d.date_label = float(info["installed"]), "installed"
             d.store = info.get("runner", "")
@@ -1152,11 +1245,7 @@ def _game_launcher(app, sysm) -> Optional[Details]:
     elif key == "bottles":
         d.package = arg
         d.raw["program"] = _option(words, ("-p", "--program"))
-        for base in (os.path.join(sysm.home, ".local/share/bottles/bottles"),
-                     os.path.join(sysm.home, ".var/app/com.usebottles.bottles/data/bottles/bottles")):
-            if arg and os.path.isdir(os.path.join(base, arg)):
-                info = {"path": os.path.join(base, arg)}
-                break
+        info = {"path": bottle_folder(sysm.home, arg) or ""}
     elif key == "toolbox":
         real = real_program(_program(app))
         top = real[:real.index(TOOLBOX_APPS) + len(TOOLBOX_APPS)]

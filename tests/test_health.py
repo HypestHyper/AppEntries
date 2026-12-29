@@ -62,6 +62,126 @@ def test_hidden_apps_with_missing_programs_are_not_reported(xdg, tmp_path):
     assert health.check(de.scan(env), env).missing == []
 
 
+def test_launcher_is_there_but_what_it_starts_is_gone(xdg, tmp_path):
+    env = with_path(xdg, tmp_path)
+    for prog in ("flatpak", "steam", "wine", "bottles-cli"):
+        (tmp_path / "bin" / prog).write_text("#!/bin/sh\n")
+        (tmp_path / "bin" / prog).chmod(0o755)
+    home = xdg.tmp / "home"
+    env.update(FLATPAK_SYSTEM_DIR=str(tmp_path / "fp"), FLATPAK_USER_DIR=str(tmp_path / "fpu"))
+    (tmp_path / "fp" / "app" / "org.x.Here").mkdir(parents=True)
+
+    steam = home / ".local/share/Steam/steamapps"
+    steam.mkdir(parents=True)
+    (steam / "appmanifest_620.acf").write_text('"AppState"\n{\n\t"appid"\t"620"\n}\n')
+
+    # Bottles moved to a folder of the user's own, with a wrapped path.
+    data = home / ".var/app/com.usebottles.bottles/data/bottles"
+    (data / "bottles").mkdir(parents=True)
+    (data / "data.yml").write_text(f"custom_bottles_path: {home}/Bottles\n")
+    games = home / "Bottles/My-Games/drive_c/Games"
+    (games / "Red Dead").mkdir(parents=True)
+    (games / "Red Dead" / "Launcher.exe").touch()
+    (games / "found.exe").touch()
+    (home / "Bottles/My-Games/bottle.yml").write_text(
+        "Arch: win64\nExternal_Programs:\n"
+        "    1-a:\n        eagle_scan:\n            clean: true\n        name: Launcher\n"
+        "        path: C:\\Games\\Red\n            Dead\\Launcher.exe\n        removed: null\n"
+        "    2-b:\n        name: 'It''s gone'\n        path: C:\\Games\\gone.exe\n"
+        "Name: My Games\n")
+
+    prefix = home / "prefix"
+    (prefix / "drive_c").mkdir(parents=True)
+    (prefix / "drive_c" / "a.exe").touch()
+    (home / "outside.exe").touch()
+
+    run = "bottles-cli run -b 'My Games' -p "
+    cases = {
+        "fp-ok": ("flatpak run --command=x org.x.Here %U", ""),
+        "fp-gone": ("flatpak run --command=x org.x.Gone %U", "org.x.Gone"),
+        "steam-ok": ("steam steam://rungameid/620", ""),
+        "steam-gone": ("steam steam://rungameid/621", "steam://rungameid/621"),
+        "steam-shortcut": ("steam steam://rungameid/13835058055282163712", ""),
+        "b-ok": (run + "Launcher", ""),
+        "b-discovered": (run + "Found", ""),
+        "b-deleted": (run + '"It\'s gone"', "It's gone"),
+        "b-unknown": (run + "eurotrucks2", "eurotrucks2"),
+        "b-no-bottle": ("bottles-cli run -b Nope -p Launcher", "Nope"),
+        "w-ok": (f"env WINEPREFIX={prefix} wine C:\\\\\\\\a.exe", ""),
+        "w-gone": (f"env WINEPREFIX={prefix} wine C:\\\\\\\\b.exe", "C:\\b.exe"),
+        "w-no-prefix": (f"env WINEPREFIX={home}/nope wine start /ProgIDOpen x %f", f"{home}/nope"),
+        "w-outside": (f"env WINEPREFIX={home}/nope wine {home}/outside.exe", ""),
+        "w-default": ("wine start /unix %f", ""),
+    }
+    for name, (exec_, _want) in cases.items():
+        xdg.write(xdg.user, name + ".desktop", entry(name, exec_))
+    apps = de.scan(env)
+    health.check(apps, env)
+    assert {a.id[:-len(".desktop")]: a.missing for a in apps} == {k: want for k, (_e, want) in cases.items()}
+
+    # A bottle folder on a drive that isn't there says nothing about its programs.
+    (data / "data.yml").write_text("custom_bottles_path: /nowhere/Bottles\n")
+    assert health.missing_program(by_id(de.scan(env))["b-no-bottle.desktop"], env) == ""
+
+
+def test_heroic_and_lutris_games_that_are_gone(xdg, tmp_path):
+    import json
+    import sqlite3
+    env = with_path(xdg, tmp_path)
+    for prog in ("xdg-open", "lutris"):
+        (tmp_path / "bin" / prog).write_text("#!/bin/sh\n")
+        (tmp_path / "bin" / prog).chmod(0o755)
+    home = xdg.tmp / "home"
+    game = home / "Games/one"
+    game.mkdir(parents=True)
+
+    def put(path, data):
+        (home / path).parent.mkdir(parents=True, exist_ok=True)
+        (home / path).write_text(json.dumps(data))
+    put(".config/heroic/gog_store/installed.json",
+        {"installed": [{"appName": "1", "install_path": str(game)}, {"appName": "2", "install_path": "/nope/two"}]})
+    put(".config/heroic/legendaryConfig/legendary/installed.json", {"Epic": {"install_path": str(game)}})
+    put(".config/heroic/legendaryConfig/legendary/third-party-installed.json", [["EaGame", "Windows"]])
+    put(".cache/lutris/game-paths.json", {"1": str(game), "3": "/nope/three.exe"})
+
+    db = home / ".local/share/lutris/pga.db"
+    db.parent.mkdir(parents=True)
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE games (id INTEGER, slug TEXT, directory TEXT, installed_at INTEGER, runner TEXT, "
+                "platform TEXT, installed INTEGER)")
+    con.executemany("INSERT INTO games VALUES (?, ?, '', 0, 'wine', '', ?)",
+                    [(1, "one", 1), (2, "two", 0), (3, "three", 1), (4, "two-copies", 0), (5, "two-copies", 1)])
+    con.commit()
+    con.close()
+
+    heroic, lutris = "heroic://launch?appName={}&runner={}", "lutris:rungame{}"
+    cases = {
+        heroic.format("1", "gog"): False,
+        heroic.format("2", "gog"): True,                # listed, but its folder is gone
+        heroic.format("9", "gog"): True,
+        heroic.format("Epic", "legendary"): False,
+        heroic.format("EaGame", "legendary"): False,    # installed by another store
+        "heroic://launch/legendary/Epic": False,
+        "heroic://launch/legendary/Gone": True,
+        heroic.format("x", "nile"): False,              # no records for this store, so can't tell
+        "heroic://launch/Epic": False,                  # doesn't say which store
+        lutris.format("id/1"): False,
+        lutris.format("id/1/Launch config"): False,
+        lutris.format("id/2"): True,                    # uninstalled, still in the library
+        lutris.format("id/3"): True,                    # its files are gone
+        lutris.format("id/9"): True,
+        lutris.format("/one"): False,
+        lutris.format("/two-copies"): False,
+    }
+    for i, address in enumerate(cases):
+        program = "xdg-open" if address.startswith("heroic") else "env LUTRIS_SKIP_INIT=1 lutris"
+        xdg.write(xdg.user, f"{i}.desktop", entry(str(i), f'{program} "{address}"'))
+    apps = by_id(de.scan(env))
+    health.check(list(apps.values()), env)
+    for i, (address, gone) in enumerate(cases.items()):
+        assert apps[f"{i}.desktop"].missing == (address if gone else ""), address
+
+
 def test_leftovers(xdg):
     xdg.write(xdg.sys_b, "still.desktop", entry("Still"))
     ov.set_hidden(de.scan(xdg.env)[0], True, xdg.env)

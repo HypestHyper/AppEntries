@@ -171,10 +171,10 @@ class IssuesPage(Gtk.ScrolledWindow):
                 actions = [button(_("Hide"), style="tonal", small=True,
                                   tooltip=_("Keep it out of launcher menus; nothing is deleted"),
                                   cb=lambda _b, a=a: self._fix("missing", [a]))]
-                if a.source == "user" and a.override_path and not a.override_managed:
-                    actions.insert(0, button(_("Delete"), style="text", small=True,
-                                             tooltip=_("Delete this launcher file (you'll be asked first)"),
-                                             cb=lambda _b, a=a: self._fix("delete", [a])))
+                if not a.system and a.override_path and not a.override_managed:
+                    actions.append(button(icon_name="delete", style="text", small=True,
+                                          tooltip=_("Delete this launcher file (you'll be asked first)"),
+                                          cb=lambda _b, a=a: self._fix("delete", [a])))
                 extra = [(_("Runs: {command}").format(command=a.exec), ("mono", "faint"))]
                 owner = report.owners.get(a.id)
                 if owner is not None:
@@ -189,11 +189,11 @@ class IssuesPage(Gtk.ScrolledWindow):
                                  *actions, extra=extra))
             self._section(
                 _("Missing programs"),
-                _("These entries start a program that wasn't found in your PATH or the usual program "
-                  "folders, so clicking them does nothing or shows an error. Hide keeps an entry out of "
+                _("These entries start a program or game that wasn't found, "
+                  "so clicking them does nothing or shows an error. Hide keeps an entry out of "
                   "your menus without deleting anything. For entries installed by a package, the cleanest "
                   "fix is removing that package: copy its remove command and run it in a terminal, after "
-                  "checking what else it would remove. Launchers you made yourself can also be deleted."),
+                  "checking what else it would remove. Launchers in your own applications folder can also be deleted."),
                 _("Hide all"), "missing", report.missing, rows)
 
         if report.duplicates:

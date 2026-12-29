@@ -322,8 +322,7 @@ class AppPage(Gtk.Box):
         elif a.missing:
             out.append(self._note(
                 "link_off",
-                _("{program} wasn't found in your PATH or the usual program folders, so this entry can't start "
-                  "anything.").format(program=a.missing),
+                _("{program} wasn't found, so this entry can't start anything.").format(program=a.missing),
                 [(_("Open Issues"), "issues")]))
         return out
 

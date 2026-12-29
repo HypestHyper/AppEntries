@@ -375,8 +375,8 @@ def test_epic_through_heroic_flatpak_and_lutris(tmp_path):
     db.parent.mkdir(parents=True)
     con = sqlite3.connect(db)
     con.execute("CREATE TABLE games (id INTEGER, slug TEXT, directory TEXT, installed_at INTEGER, runner TEXT, "
-                "platform TEXT)")
-    con.execute("INSERT INTO games VALUES (12, 'celeste', ?, 1700000000, 'wine', 'Windows')", (str(home),))
+                "platform TEXT, installed INTEGER)")
+    con.execute("INSERT INTO games VALUES (12, 'celeste', ?, 1700000000, 'wine', 'Windows', 1)", (str(home),))
     con.commit()
     con.close()
     app = de.App(id="l.desktop", name="Celeste", source="user", system=False, exec="lutris lutris:rungameid/12")
